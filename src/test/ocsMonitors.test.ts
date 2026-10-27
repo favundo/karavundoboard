@@ -11,18 +11,34 @@ describe('parseMonitors', () => {
     expect(parseMonitors([DELL])).toEqual({
       external: [{ manufacturer: 'Dell Computer Corp.', model: 'DELL E2724HS', serial: '88XKH14' }],
       builtIn: false,
+      allInOne: false,
     });
   });
 
   it('écarte la dalle d’un portable et le signale', () => {
-    expect(parseMonitors([BOE])).toEqual({ external: [], builtIn: true });
-    expect(parseMonitors([BOE_UNKNOWN])).toEqual({ external: [], builtIn: true });
+    expect(parseMonitors([BOE])).toEqual({ external: [], builtIn: true, allInOne: false });
+    expect(parseMonitors([BOE_UNKNOWN])).toEqual({ external: [], builtIn: true, allInOne: false });
   });
 
   it('portable docké : dalle écartée, externe gardé', () => {
     const r = parseMonitors([BOE, DELL]);
     expect(r.builtIn).toBe(true);
     expect(r.external.map(m => m.model)).toEqual(['DELL E2724HS']);
+  });
+
+  it('écarte la dalle d’un tout-en-un, qui porte pourtant un modèle', () => {
+    for (const CAPTION of ['OptiPlex AIO', 'Dell Pro AIO', 'Optiplex 3280', 'Internal LCD']) {
+      expect(parseMonitors([{ ...DELL, CAPTION, SERIAL: 'DELLAIO' }])).toEqual({ external: [], builtIn: true, allInOne: true });
+    }
+  });
+
+  it('ignore une entrée « No Monitor »', () => {
+    expect(parseMonitors([{ CAPTION: 'No Monitor', MANUFACTURER: '', SERIAL: '' }])).toEqual({ external: [], builtIn: false, allInOne: false });
+  });
+
+  it('garde un écran sans EDID : il existe, même non identifiable', () => {
+    expect(parseMonitors([{ CAPTION: 'Generic Non-PnP Monitor', MANUFACTURER: '(Standard monitor types)', SERIAL: '' }]).external)
+      .toEqual([{ manufacturer: '(Standard monitor types)', model: 'Generic Non-PnP Monitor', serial: null }]);
   });
 
   it('remplace une série factice par null', () => {
@@ -35,6 +51,6 @@ describe('parseMonitors', () => {
   });
 
   it('tolère une section absente', () => {
-    expect(parseMonitors(undefined)).toEqual({ external: [], builtIn: false });
+    expect(parseMonitors(undefined)).toEqual({ external: [], builtIn: false, allInOne: false });
   });
 });

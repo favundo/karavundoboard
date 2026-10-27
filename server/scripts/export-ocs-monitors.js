@@ -122,7 +122,7 @@ async function machinesOf(uid) {
     }
     for (const m of machines) {
       if (!m.external.length) {
-        rows.push([uid, m.name, m.builtIn ? 'aucun écran externe (portable hors dock ?)' : 'aucun écran externe', frDate(m.date)]);
+        rows.push([uid, m.name, m.allInOne ? 'aucun écran externe (tout-en-un)' : m.builtIn ? 'aucun écran externe (portable hors dock ?)' : 'aucun écran externe', frDate(m.date)]);
         continue;
       }
       for (const s of m.external) {

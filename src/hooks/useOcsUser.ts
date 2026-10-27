@@ -30,8 +30,10 @@ export interface OcsUserMachine {
    * filtrée). Absent d'un serveur pas encore à jour.
    */
   monitors?: OcsMonitor[];
-  /** Une dalle intégrée a été vue : c'est un portable. */
+  /** Une dalle intégrée a été vue : portable ou tout-en-un. */
   builtInPanel?: boolean;
+  /** La dalle vue est celle d'un tout-en-un (OptiPlex AIO, Dell Pro AIO…). */
+  allInOne?: boolean;
   consoleUrl: string;
 }
 

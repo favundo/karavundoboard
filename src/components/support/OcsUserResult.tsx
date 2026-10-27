@@ -65,7 +65,11 @@ const Monitors = ({ m }: { m: OcsUserMachine }) => {
     <p className="w-full pl-1 text-xs text-muted-foreground/70">
       <Monitor size={11} className="mr-1 inline" />
       Aucun écran externe vu au dernier inventaire
-      {m.builtInPanel ? " — portable, sans doute hors dock à ce moment-là." : "."}
+      {m.allInOne
+        ? " — tout-en-un, écran intégré seulement."
+        : m.builtInPanel
+          ? " — portable, sans doute hors dock à ce moment-là."
+          : "."}
     </p>
   );
 };

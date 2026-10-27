@@ -454,13 +454,14 @@ app.get('/api/ocs/user/:uid', async (req, res) => {
       // exige la correspondance exacte, sinon on désigne le mauvais poste — et
       // ici le résultat sert à localiser quelqu'un.
       if (shortUser(hw.userId) !== target) continue;
-      const { external, builtIn } = parseMonitors(entry.monitors);
+      const { external, builtIn, allInOne } = parseMonitors(entry.monitors);
       machines.push({
         ...hw,
         // Écrans branchés au dernier inventaire — lib/ocsMonitors.js dit ce
         // que ça vaut.
         monitors: external,
         builtInPanel: builtIn,
+        allInOne,
         // Le réseau agences n'a pas de postes attribués : l'IP est le seul
         // indice de l'endroit où la personne se trouvait.
         agence: await agencyForIp(hw.ipAddress),
