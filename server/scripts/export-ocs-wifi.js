@@ -4,7 +4,7 @@
  * LECTURE SEULE.
  *
  * Une ligne par carte wifi : machine ; utilisateur ; fabricant ; modèle ;
- * châssis ; carte wifi ; MAC ; dernier inventaire. Un portable sans carte
+ * châssis ; OS ; build ; carte wifi ; MAC ; dernier inventaire. Un portable sans carte
  * relevée a quand même sa ligne — un oubli ne doit pas passer pour « pas de
  * wifi ». Règles de tri portable / wifi : lib/ocsWifi.js.
  *
@@ -21,6 +21,7 @@ require('dotenv').config();
 const http = require('http');
 const https = require('https');
 const { classifyMachine, wifiCards } = require('../lib/ocsWifi');
+const { normalizeOs } = require('../lib/inventoryNormalize');
 
 const BASE = process.env.OCS_URL || 'http://gestion-desktop.in.karavel.com';
 const PAGE = 200;
@@ -105,7 +106,7 @@ async function detail(id) {
   if (details) process.stderr.write(`\r${details} détails lus.\n`);
 
   // ── 3. Tri et lignes
-  const rows = [['machine', 'utilisateur', 'fabricant', 'modèle', 'châssis', 'carte wifi', 'MAC', 'dernier inventaire']];
+  const rows = [['machine', 'utilisateur', 'fabricant', 'modèle', 'châssis', 'OS', 'build', 'carte wifi', 'MAC', 'dernier inventaire']];
   let laptops = 0, cards = 0;
   const withoutWifi = [];
   for (const e of fleet) {
@@ -113,7 +114,8 @@ async function detail(id) {
     const m = classifyMachine(e);
     if (!ALL && !m.laptop) continue;
     laptops++;
-    const base = [hw.NAME ?? '', shortUser(hw.USERID), m.manufacturer, m.model, m.chassis];
+    // Même libellé que le camembert Versions Windows ; la build (10.0.22631) dit la version exacte.
+    const base = [hw.NAME ?? '', shortUser(hw.USERID), m.manufacturer, m.model, m.chassis, normalizeOs(hw.OSNAME) ?? hw.OSNAME ?? '', hw.OSVERSION ?? ''];
     const date = frDate(hw.LASTDATE ?? hw.LASTCOME);
     const found = wifiCards(e.networks);
     if (!found.length) {
