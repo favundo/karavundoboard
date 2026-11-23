@@ -292,6 +292,17 @@ listes, `getTechnicianById()` (archivés compris) pour l'affichage. Serveur :
 l'objet `TECHNICIANS` est rechargé en place après chaque écriture. Les listes
 codées en dur des deux côtés ne sont qu'un repli si la base est injoignable.
 
+## Page /rdm (déménagement)
+
+File RT **provisoire** `RDM`, ouverte le 23/11/2026 pour les suites du
+déménagement. Page autonome `src/pages/Rdm.tsx` (lien dans la sous-nav Support),
+servie par `GET /api/rt/rdm` (cache 60 s, `?refresh=1` le contourne). Tous les
+tickets de la file en une requête, quel que soit l'état ; calcul dans
+`server/lib/rtQueueOverview.js` (testé, `src/test/rtQueueOverview.test.ts`).
+Délais en heures calendaires, rejets exclus des stats ; « par technicien » =
+propriétaire RT. Variables : `RT_RDM_QUEUE` (défaut `RDM`), `RT_RDM_TTL_SEC`.
+À retirer (route, lien, endpoint) quand la file sera fermée.
+
 ## Key Utilities
 
 - `src/lib/parseInventory.ts` — parses Excel files with flexible French/English column name mapping

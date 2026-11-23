@@ -19,6 +19,7 @@ import SupportArrivees from "./components/support/SupportArrivees";
 import SupportStats from "./components/support/SupportStats";
 import SupportTelephonie from "./components/support/SupportTelephonie";
 import FichePoste from "./pages/FichePoste";
+import Rdm from "./pages/Rdm";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { loadTechnicians, useAllTechnicians } from "./lib/technicians";
 
@@ -56,6 +57,8 @@ const App = () => {
             <Route path="poste/:source/:id" element={<FichePoste />} />
           </Route>
           <Route path="/gestion" element={<Gestion />} />
+          {/* File RT provisoire du déménagement (23/11/2026). */}
+          <Route path="/rdm" element={<Rdm />} />
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />
         </Routes>

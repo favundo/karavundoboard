@@ -771,6 +771,46 @@ app.get('/api/rt/by-owner', async (req, res) => {
   }
 });
 
+// ─── RT : file ponctuelle (page /RDM) ────────────────────────────────────────
+// File provisoire ouverte pour les suites du déménagement du 23/11/2026. Petite
+// et récente : tous ses tickets en UNE requête, calcul dans lib/rtQueueOverview.
+// Le nom est surchargeable — si une autre file ponctuelle suit, seule la
+// variable change.
+
+const { buildQueueOverview } = require('./lib/rtQueueOverview');
+const RDM_QUEUE = process.env.RT_RDM_QUEUE || 'RDM';
+const RDM_TTL = parseInt(process.env.RT_RDM_TTL_SEC || '60', 10) * 1000;
+let _rdmCache = null;   // { at, data }
+
+app.get('/api/rt/rdm', async (req, res) => {
+  if (!process.env.RT_USER || !process.env.RT_PASS) {
+    return res.status(503).json({ error: 'RT_USER / RT_PASS non configurés' });
+  }
+  if (_rdmCache && Date.now() - _rdmCache.at < RDM_TTL && !req.query.refresh) {
+    return res.json({ ..._rdmCache.data, cached: true });
+  }
+  try {
+    const q = RDM_QUEUE.replace(/'/g, "\\'");
+    const text = await rtFieldSearch(
+      `Queue = '${q}'`,
+      'id,Subject,Status,Owner,Requestors,Priority,Created,Resolved,LastUpdated',
+    );
+    // Une file vide rend « No matching results », qui n'est pas une panne ;
+    // tout autre statut que 200 en est une, et ne doit pas s'afficher en zéro.
+    if (!/^RT\/[\d.]+ 200/.test(text)) throw new Error(text.split('\n')[0] || 'réponse RT vide');
+    const data = {
+      queue: RDM_QUEUE,
+      generatedAt: new Date().toISOString(),
+      ...buildQueueOverview(parseRTTsv(text)),
+    };
+    _rdmCache = { at: Date.now(), data };
+    res.json({ ...data, cached: false });
+  } catch (err) {
+    console.error('[rt-rdm]', err.message);
+    res.status(500).json({ error: 'Erreur connexion RT' });
+  }
+});
+
 // ─── RT Stats support (onglet Stats) ─────────────────────────────────────────
 // RT 4.0.4 accepte `fields=` sur /search/ticket : la réponse est un TSV, ce qui
 // permet de récupérer l'année entière (≈3 000 tickets) en 2 requêtes au lieu
