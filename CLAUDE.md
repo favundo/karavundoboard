@@ -301,6 +301,17 @@ tickets de la file en une requête, quel que soit l'état ; calcul dans
 `server/lib/rtQueueOverview.js` (testé, `src/test/rtQueueOverview.test.ts`).
 Délais en heures calendaires, rejets exclus des stats ; « par technicien » =
 propriétaire RT. Variables : `RT_RDM_QUEUE` (défaut `RDM`), `RT_RDM_TTL_SEC`.
+
+**Types de problème** (Wi-Fi, réseau, téléphonie…) : mots-clés sur le sujet
+(poids 3) et le corps, dans `server/lib/rtCategorize.js` (testé,
+`src/test/rtCategorize.test.ts`). Le corps est la transaction `Create` de
+l'historique, **jamais l'accusé de réception de RT**, qui recopie le sujet et du
+texte type. Signatures et citations sont écartées : un « Tél : 01… » ferait tout
+passer en téléphonie. Chaque ticket porte les mots qui l'ont classé (survol dans
+la liste). Un mauvais classement se corrige donc en ajoutant ou retirant un mot
+de la liste, avec un test. Les corps sont gardés en mémoire du serveur et ne
+sont jamais envoyés au navigateur.
+
 À retirer (route, lien, endpoint) quand la file sera fermée.
 
 ## Key Utilities

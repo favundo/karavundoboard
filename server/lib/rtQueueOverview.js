@@ -57,9 +57,16 @@ function normalizeTicket(row, now) {
 /**
  * @param {Array<Record<string,string>>} rows  sortie de parseRTTsv
  * @param {Date} now
+ * @param {(t: {id: string, subject: string}) => {id: string, label: string, keywords: string[]}} [classify]
+ *        type de problème d'un ticket (lib/rtCategorize) ; absent → pas de ventilation
  */
-function buildQueueOverview(rows, now = new Date()) {
-  const tickets = rows.map(r => normalizeTicket(r, now));
+function buildQueueOverview(rows, now = new Date(), classify = null) {
+  const tickets = rows.map(r => {
+    const t = normalizeTicket(r, now);
+    if (!classify) return t;
+    const c = classify(t);
+    return { ...t, category: c.id, categoryLabel: c.label, keywords: c.keywords };
+  });
   const today = dayKey(now);
 
   const open = tickets.filter(t => t.isOpen);
@@ -130,6 +137,25 @@ function buildQueueOverview(rows, now = new Date()) {
     // Les non-assignés en dernier : ce n'est pas une personne.
     .sort((a, b) => (a.owner === UNASSIGNED) - (b.owner === UNASSIGNED) || b.total - a.total || a.owner.localeCompare(b.owner));
 
+  // Par type de problème. Rejets exclus, comme partout : un spam classé
+  // « Autre » gonflerait la part qu'on cherche justement à réduire.
+  let byCategory = null;
+  if (classify) {
+    const catMap = new Map();
+    for (const t of tickets) {
+      if (t.status === 'rejected') continue;
+      const e = catMap.get(t.category) || { id: t.category, label: t.categoryLabel, total: 0, open: 0, resolved: 0, createdToday: 0, _hours: [] };
+      e.total += 1;
+      if (t.isOpen) e.open += 1;
+      if (t.status === 'resolved') { e.resolved += 1; if (t.resolutionHours !== null) e._hours.push(t.resolutionHours); }
+      if (t._createdDay === today) e.createdToday += 1;
+      catMap.set(t.category, e);
+    }
+    byCategory = [...catMap.values()]
+      .map(({ _hours, ...e }) => ({ ...e, medianResolutionHours: round1(median(_hours)) }))
+      .sort((a, b) => (a.id === 'autre') - (b.id === 'autre') || b.total - a.total || a.label.localeCompare(b.label));
+  }
+
   // Ouverts d'abord (les plus anciens en tête : ce sont eux qui attendent),
   // puis le reste du plus récent au plus ancien.
   const list = tickets
@@ -138,7 +164,7 @@ function buildQueueOverview(rows, now = new Date()) {
       (b.isOpen - a.isOpen)
       || (a.isOpen ? (b.ageHours ?? 0) - (a.ageHours ?? 0) : String(b.created).localeCompare(String(a.created))));
 
-  return { totals, days, byTech, tickets: list };
+  return { totals, days, byTech, byCategory, tickets: list };
 }
 
 module.exports = { buildQueueOverview, parseRTDate, UNASSIGNED };

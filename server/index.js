@@ -778,6 +778,10 @@ app.get('/api/rt/by-owner', async (req, res) => {
 // variable change.
 
 const { buildQueueOverview } = require('./lib/rtQueueOverview');
+const { categorize, extractCreateContent } = require('./lib/rtCategorize');
+// id → texte de création. Jamais renvoyé au navigateur : il porte des noms et
+// parfois des numéros ; seule la catégorie et ses mots-clés en sortent.
+const _rdmBodies = new Map();
 const RDM_QUEUE = process.env.RT_RDM_QUEUE || 'RDM';
 const RDM_TTL = parseInt(process.env.RT_RDM_TTL_SEC || '60', 10) * 1000;
 let _rdmCache = null;   // { at, data }
@@ -798,10 +802,25 @@ app.get('/api/rt/rdm', async (req, res) => {
     // Une file vide rend « No matching results », qui n'est pas une panne ;
     // tout autre statut que 200 en est une, et ne doit pas s'afficher en zéro.
     if (!/^RT\/[\d.]+ 200/.test(text)) throw new Error(text.split('\n')[0] || 'réponse RT vide');
+    const rows = parseRTTsv(text);
+
+    // Corps des tickets pour le classement par type de problème. Le texte de
+    // création ne change plus : lu une fois par ticket, puis gardé. Seuls les
+    // nouveaux coûtent un aller-retour, trois à la fois pour ménager RT. Un
+    // historique illisible n'est pas mis en cache : il sera retenté.
+    const missing = rows.filter(r => !_rdmBodies.has(r.id));
+    await mapLimit(missing, 3, async (r) => {
+      try {
+        const hist = await rtTicketHistory(r.id);
+        if (/^RT\/[\d.]+ 200/.test(hist)) _rdmBodies.set(r.id, extractCreateContent(hist));
+      } catch (e) { console.error(`[rt-rdm] history ${r.id}:`, e.message); }
+    });
+    const classify = (t) => categorize(t.subject, _rdmBodies.get(t.id) || '');
+
     const data = {
       queue: RDM_QUEUE,
       generatedAt: new Date().toISOString(),
-      ...buildQueueOverview(parseRTTsv(text)),
+      ...buildQueueOverview(rows, new Date(), classify),
     };
     _rdmCache = { at: Date.now(), data };
     res.json({ ...data, cached: false });

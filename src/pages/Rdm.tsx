@@ -6,7 +6,7 @@ import {
   Hourglass, RefreshCw, Search, Truck,
 } from 'lucide-react';
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { useRTRdm, type RdmOverview, type RdmTicket } from '@/hooks/useRTRdm';
+import { useRTRdm, type RdmCategory, type RdmOverview, type RdmTicket } from '@/hooks/useRTRdm';
 import { useTheme } from '@/contexts/ThemeContext';
 import { VIZ, type VizPalette } from '@/lib/vizColors';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -145,6 +145,65 @@ const TechTable = ({ rows }: { rows: RdmOverview['byTech'] }) => {
   );
 };
 
+// ─── Par type de problème ────────────────────────────────────────────────────
+
+/**
+ * Une seule teinte : les barres comparent des volumes, la couleur n'a rien
+ * d'autre à dire. Cliquer une ligne filtre la liste des tickets.
+ */
+const CategoryPanel = ({ rows, selected, onSelect, palette }: {
+  rows: RdmCategory[];
+  selected: string | null;
+  onSelect: (id: string | null) => void;
+  palette: VizPalette;
+}) => {
+  const total = rows.reduce((s, r) => s + r.total, 0);
+  const max = Math.max(1, ...rows.map((r) => r.total));
+  if (!total) return <p className="py-6 text-center text-sm text-muted-foreground">Aucun ticket à classer.</p>;
+  return (
+    <div>
+      <div className="space-y-1">
+        <div className="hidden grid-cols-[minmax(9rem,14rem)_1fr_5rem_5rem_6rem] gap-3 px-2 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground sm:grid">
+          <span>Type</span><span>Tickets</span><span className="text-right">En cours</span>
+          <span className="text-right">Auj.</span><span className="text-right">Délai médian</span>
+        </div>
+        {rows.map((r) => {
+          const active = selected === r.id;
+          return (
+            <button
+              key={r.id}
+              onClick={() => onSelect(active ? null : r.id)}
+              aria-pressed={active}
+              className={`grid w-full grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 rounded-md px-2 py-1.5 text-left text-sm transition-colors sm:grid-cols-[minmax(9rem,14rem)_1fr_5rem_5rem_6rem] ${active ? 'bg-primary/10 ring-1 ring-primary/40' : 'hover:bg-muted/50'}`}
+            >
+              <span className={`font-medium ${r.id === 'autre' ? 'text-muted-foreground' : 'text-foreground'}`}>{r.label}</span>
+              <span className="col-span-2 row-start-2 flex items-center gap-2 sm:col-span-1 sm:row-start-auto">
+                <span className="h-3 flex-1 overflow-hidden rounded-sm bg-muted">
+                  <span className="block h-full rounded-sm" style={{ width: `${(r.total / max) * 100}%`, backgroundColor: palette.resolved }} />
+                </span>
+                <span className="w-16 shrink-0 text-right tabular-nums">
+                  <span className="font-semibold">{r.total}</span>
+                  <span className="text-xs text-muted-foreground"> · {Math.round((r.total / total) * 100)} %</span>
+                </span>
+              </span>
+              <span className="row-start-1 text-right text-xs tabular-nums text-muted-foreground sm:row-start-auto sm:text-sm sm:text-foreground">
+                <span className="sm:hidden">{r.open} en cours</span>
+                <span className="hidden sm:inline">{r.open || '—'}</span>
+              </span>
+              <span className="hidden text-right tabular-nums sm:inline">{r.createdToday || '—'}</span>
+              <span className="hidden text-right tabular-nums sm:inline">{formatHours(r.medianResolutionHours)}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-xs text-muted-foreground">
+        Déduit des mots-clés du sujet et du premier message — survolez le type d'un ticket pour voir les mots retenus.
+        Cliquez une ligne pour filtrer la liste. Rejetés exclus.
+      </p>
+    </div>
+  );
+};
+
 // ─── Liste des tickets ───────────────────────────────────────────────────────
 
 const TicketTable = ({ tickets }: { tickets: RdmTicket[] }) => (
@@ -152,7 +211,7 @@ const TicketTable = ({ tickets }: { tickets: RdmTicket[] }) => (
     <table className="w-full border-collapse text-sm">
       <thead>
         <tr className="bg-muted/50 text-left">
-          {['N°', 'Objet', 'Demandeur', 'Technicien', 'État', 'Créé', 'Âge / délai'].map((h) => (
+          {['N°', 'Objet', 'Type', 'Demandeur', 'Technicien', 'État', 'Créé', 'Âge / délai'].map((h) => (
             <th key={h} className="whitespace-nowrap border-b border-border px-3 py-2 font-semibold">{h}</th>
           ))}
         </tr>
@@ -174,6 +233,14 @@ const TicketTable = ({ tickets }: { tickets: RdmTicket[] }) => (
                 </a>
               </td>
               <td className="border-b border-border/40 px-3 py-2">{t.subject}</td>
+              <td className="whitespace-nowrap border-b border-border/40 px-3 py-2">
+                <span
+                  title={t.keywords.length ? `Mots retenus : ${t.keywords.join(', ')}` : 'Aucun mot-clé reconnu'}
+                  className={`cursor-help rounded bg-muted px-2 py-0.5 text-xs ${t.category === 'autre' ? 'text-muted-foreground' : 'text-foreground'}`}
+                >
+                  {t.categoryLabel}
+                </span>
+              </td>
               <td className="whitespace-nowrap border-b border-border/40 px-3 py-2 text-muted-foreground">{requestorLabel(t.requestor)}</td>
               <td className="whitespace-nowrap border-b border-border/40 px-3 py-2">
                 <span className="inline-flex items-center gap-1.5">
@@ -206,6 +273,7 @@ const Rdm = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<Filter>('open');
   const [search, setSearch] = useState('');
+  const [category, setCategory] = useState<string | null>(null);
   const { theme } = useTheme();
   const palette = VIZ[theme === 'dark' ? 'dark' : 'light'];
 
@@ -225,8 +293,9 @@ const Rdm = () => {
     const q = search.trim().toLowerCase();
     return data.tickets.filter((t) =>
       (filter === 'all' || (filter === 'open' ? t.isOpen : t.status === 'resolved'))
+      && (!category || t.category === category)
       && (!q || [t.id, t.subject, t.requestor, t.owner, ownerLabel(t.owner)].some((v) => v.toLowerCase().includes(q))));
-  }, [data, filter, search]);
+  }, [data, filter, search, category]);
 
   const t = data?.totals;
 
@@ -313,10 +382,24 @@ const Rdm = () => {
               </div>
             )}
 
+            {t.total > 0 && (
+              <Panel title="Types de problème">
+                <CategoryPanel rows={data.byCategory} selected={category} onSelect={setCategory} palette={palette} />
+              </Panel>
+            )}
+
             <Panel
-              title={`Tickets (${tickets.length})`}
+              title={`Tickets (${tickets.length})${category ? ` — ${data.byCategory.find((c) => c.id === category)?.label ?? ''}` : ''}`}
               right={
                 <div className="flex flex-wrap items-center gap-2">
+                  {category && (
+                    <button
+                      onClick={() => setCategory(null)}
+                      className="rounded-md border border-primary/40 bg-primary/10 px-2 py-1 text-xs font-medium text-primary hover:bg-primary/20"
+                    >
+                      Tous les types ✕
+                    </button>
+                  )}
                   <div className="flex rounded-md border border-border p-0.5">
                     {FILTERS.map((f) => (
                       <button
@@ -344,7 +427,7 @@ const Rdm = () => {
                 <TicketTable tickets={tickets} />
               ) : (
                 <p className="py-10 text-center text-sm text-muted-foreground">
-                  {filter === 'open' && !search ? 'Aucun ticket en attente 🎉' : 'Aucun ticket ne correspond.'}
+                  {filter === 'open' && !search && !category ? 'Aucun ticket en attente 🎉' : 'Aucun ticket ne correspond.'}
                 </p>
               )}
             </Panel>

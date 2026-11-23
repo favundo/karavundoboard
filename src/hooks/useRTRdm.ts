@@ -13,6 +13,21 @@ export interface RdmTicket {
   resolutionHours: number | null;
   ageHours: number | null;
   isOpen: boolean;
+  /** Type de problème déduit du sujet et du corps (server/lib/rtCategorize). */
+  category: string;
+  categoryLabel: string;
+  /** Mots qui ont désigné la catégorie — pour juger le classement. */
+  keywords: string[];
+}
+
+export interface RdmCategory {
+  id: string;
+  label: string;
+  total: number;
+  open: number;
+  resolved: number;
+  createdToday: number;
+  medianResolutionHours: number | null;
 }
 
 export interface RdmOverview {
@@ -40,6 +55,7 @@ export interface RdmOverview {
     total: number;
     medianResolutionHours: number | null;
   }[];
+  byCategory: RdmCategory[];
   tickets: RdmTicket[];
 }
 
