@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  normalizeOs, esetDeviceOs, inventoryMatchKeys,
+  normalizeOs, esetDeviceOs, ocsHardwareOs, latestOcsEntry, inventoryMatchKeys,
 } from '../../server/lib/inventoryNormalize.js';
 
 describe('normalizeOs', () => {
@@ -61,5 +61,47 @@ describe('inventoryMatchKeys', () => {
 
   it("ne devine rien d'un asset non numérique : pas de clé, donc pas de faux rapprochement", () => {
     expect(inventoryMatchKeys({ dns: '', asset: 'EMPTY-3f2a' })).toEqual([]);
+  });
+});
+
+describe('ocsHardwareOs', () => {
+  it('normalise le libellé OCS', () => {
+    expect(ocsHardwareOs({ OSNAME: 'Microsoft Windows 11 Professionnel N', OSVERSION: '10.0.26200' })).toBe('Windows 11');
+  });
+
+  it('écarte le faux Vista 6.2.9200 plutôt que de l\'écrire', () => {
+    // PORT30468, relevé le 12/11/2026 : poste Windows 11, seule fiche OCS.
+    expect(ocsHardwareOs({ OSNAME: 'Microsoft Windows Vista', OSVERSION: '6.2.9200' })).toBeNull();
+  });
+
+  it('garde un vrai Vista', () => {
+    expect(ocsHardwareOs({ OSNAME: 'Microsoft Windows Vista', OSVERSION: '6.0.6002' })).toBe('Windows Vista');
+  });
+
+  it('rend null sans fiche', () => {
+    expect(ocsHardwareOs(null)).toBeNull();
+    expect(ocsHardwareOs({})).toBeNull();
+  });
+});
+
+describe('latestOcsEntry', () => {
+  const fiche = (NAME: string, LASTCOME: string, OSNAME = 'Microsoft Windows 11 Professionnel') =>
+    ({ hardware: { NAME, LASTCOME, OSNAME } });
+
+  it('prend la fiche la plus récente quand une machine réinstallée en a deux', () => {
+    // PORT13974 : une ancienne fiche « Vista » de septembre, et la vraie.
+    const old = fiche('PORT13974', '2026-09-01 14:18:00', 'Microsoft Windows Vista');
+    const cur = fiche('port13974', '2026-11-12 07:46:28');
+    expect(latestOcsEntry([old, cur], 'port13974')).toBe(cur);
+    expect(latestOcsEntry([cur, old], 'port13974')).toBe(cur);
+  });
+
+  it('exige le nom exact, la recherche OCS étant un LIKE', () => {
+    expect(latestOcsEntry([fiche('PORT1370', '2026-11-12 08:00:00')], 'port137')).toBeNull();
+  });
+
+  it('ignore les fiches illisibles', () => {
+    expect(latestOcsEntry([null, {}, fiche('UC1', '2026-01-01')], 'uc1')?.hardware.NAME).toBe('UC1');
+    expect(latestOcsEntry([], 'uc1')).toBeNull();
   });
 });

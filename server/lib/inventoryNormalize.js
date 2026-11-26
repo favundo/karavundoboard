@@ -67,8 +67,45 @@ function inventoryMatchKeys(row) {
   return [...new Set(keys)];
 }
 
+/**
+ * Version d'OS d'une fiche OCS (section `hardware`).
+ *
+ * « Microsoft Windows Vista » en 6.2.x n'est pas un OS : c'est la version que
+ * Windows rend à un programme qui ne sait pas lire la vraie (pas de manifeste
+ * de compatibilité). Relevé le 12/11/2026 sur des postes Windows 11, parfois
+ * comme seule fiche. On rend null, pour que la valeur en base soit gardée
+ * plutôt que remplacée par un faux Vista.
+ */
+function ocsHardwareOs(hw) {
+  if (!hw) return null;
+  if (/vista/i.test(hw.OSNAME ?? '') && /^6\.2\./.test(String(hw.OSVERSION ?? ''))) return null;
+  return normalizeOs(hw.OSNAME);
+}
+
+/**
+ * Parmi des fiches OCS, celle qui porte exactement ce nom et a été inventoriée
+ * le plus récemment.
+ *
+ * La recherche OCS est un LIKE (« port137 » rend aussi « port1370 »), et une
+ * machine réinstallée garde son ancienne fiche au même nom, avec l'OS d'avant
+ * (vu le 12/11/2026 : PORT13974, un « Vista » de septembre à côté de la vraie
+ * fiche Windows 11). Prendre la première venue écrivait l'ancien OS.
+ */
+function latestOcsEntry(entries, shortName) {
+  const target = String(shortName ?? '').toLowerCase();
+  let best = null;
+  for (const e of entries ?? []) {
+    const hw = e?.hardware;
+    if (String(hw?.NAME ?? '').toLowerCase() !== target) continue;
+    if (!best || String(hw.LASTCOME ?? '') > String(best.hardware.LASTCOME ?? '')) best = e;
+  }
+  return best;
+}
+
 module.exports = {
   normalizeOs,
   esetDeviceOs,
+  ocsHardwareOs,
+  latestOcsEntry,
   inventoryMatchKeys,
 };

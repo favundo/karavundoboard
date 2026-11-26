@@ -148,6 +148,13 @@ par poste — et ne sert donc qu'aux machines absentes d'ESET, sous le plafond
 soudain absent d'ESET est une panne d'ESET, pas une invitation à lancer 700
 recherches OCS.
 
+**OCS ment parfois, de deux façons** (relevé le 12/11/2026), gérées dans
+`server/lib/inventoryNormalize.js` (`latestOcsEntry`, `ocsHardwareOs`) :
+une machine réinstallée garde son ancienne fiche au même nom, avec l'OS d'avant —
+on prend la plus récemment inventoriée, jamais la première ; et certains postes
+Windows 11 remontent « Microsoft Windows Vista » 6.2.9200 (version rendue à un
+programme sans manifeste) — rejeté, la valeur en base est gardée.
+
 **Les libellés sont normalisés**, dans `server/lib/inventoryNormalize.js` (le
 seul morceau testable sans réseau — `src/test/inventoryNormalize.test.ts`).
 ESET rend « Microsoft Windows 11 Pro », OCS « Microsoft Windows 11

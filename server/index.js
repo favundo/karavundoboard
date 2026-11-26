@@ -2467,7 +2467,7 @@ const SYNC_TZ      = process.env.INVENTORY_SYNC_TZ   || 'Europe/Paris';
 const SYNC_OCS_MAX = parseInt(process.env.INVENTORY_SYNC_OCS_MAX || '150', 10);
 
 const {
-  normalizeOs, esetDeviceOs, inventoryMatchKeys,
+  esetDeviceOs, ocsHardwareOs, latestOcsEntry, inventoryMatchKeys,
 } = require('./lib/inventoryNormalize');
 
 /** Recherche un poste dans OCS par son nom court. Null si introuvable. */
@@ -2481,16 +2481,14 @@ async function ocsLookupByName(shortName) {
   }
   if (!ids.length) return null;
 
-  // La recherche OCS est un LIKE : elle rend « port137 » pour « port13 ». On
-  // exige la correspondance exacte, sans quoi la synchro écrirait la version
-  // d'une machine voisine.
-  const target = shortName.toLowerCase();
+  // Toutes les fiches sont lues avant de choisir : le nom exact peut revenir
+  // deux fois (machine réinstallée), et la première n'est pas la bonne.
+  const entries = [];
   for (const id of ids.slice(0, 5)) {
     const { data } = await ocsFetch(`/ocsapi/v1/computer/${id}`);
-    const entry = ocsExtractEntry(data);
-    if ((entry?.hardware?.NAME ?? '').toLowerCase() === target) return entry;
+    entries.push(ocsExtractEntry(data));
   }
-  return null;
+  return latestOcsEntry(entries, shortName);
 }
 
 /**
@@ -2565,7 +2563,7 @@ async function syncInventory(trigger = 'cron', uid = null) {
           try {
             run.ocs_lookups += 1;
             const entry = await ocsLookupByName(key);
-            const os = normalizeOs(entry?.hardware?.OSNAME);
+            const os = ocsHardwareOs(entry?.hardware);
             if (os) { resolved.set(row.id, { windows_version: os, sync_source: 'ocs' }); return; }
           } catch (e) {
             console.error(`[inv-sync] OCS ${key} : ${e.message}`);
