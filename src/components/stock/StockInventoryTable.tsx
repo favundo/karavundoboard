@@ -1,4 +1,6 @@
 import { useState, useMemo } from "react";
+import WindowsBadge from "@/components/WindowsBadge";
+import { windowsLabel } from "@/lib/windowsVersion";
 import { Search, ChevronDown, ChevronUp, Laptop, Monitor, AlertCircle, Handshake, FileText, FileSpreadsheet, ShieldCheck, ShieldAlert, ShieldX, Shield } from "lucide-react";
 import { type InventoryItem } from "@/data/inventoryData";
 import { exportToCSV, exportToPDF } from "@/lib/exportUtils";
@@ -52,7 +54,7 @@ const StockInventoryTable = () => {
   const inventoryData: InventoryItem[] = inventoryFromDb ?? [];
 
   const osVersions = useMemo(
-    () => ["Tous", ...Array.from(new Set(inventoryData.map((i) => i.windows_version ?? "").filter(Boolean))).sort()],
+    () => ["Tous", ...Array.from(new Set(inventoryData.map((i) => windowsLabel(i.windows_version)).filter(Boolean))).sort()],
     [inventoryData]
   );
 
@@ -68,7 +70,7 @@ const StockInventoryTable = () => {
           item.dns.toLowerCase().includes(search.toLowerCase()) ||
           (item.warranty_end_date ?? "").toLowerCase().includes(search.toLowerCase());
         const matchType = typeFilter === "Tous" || item.type === typeFilter;
-        const matchOs = osFilter === "Tous" || (item.windows_version ?? "") === osFilter;
+        const matchOs = osFilter === "Tous" || windowsLabel(item.windows_version) === osFilter;
         const matchWarranty = warrantyFilter === "Tous" || getWarrantyStatus(item.warranty_end_date) === warrantyFilter;
         return matchSearch && matchType && matchOs && matchWarranty;
       })
@@ -262,19 +264,7 @@ const StockInventoryTable = () => {
                       {item.dns || "—"}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2.5">
-                      {item.windows_version ? (
-                        <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
-                          item.windows_version.includes("11")
-                            ? "bg-primary/10 text-primary"
-                            : item.windows_version.includes("10")
-                            ? "bg-secondary text-secondary-foreground"
-                            : "bg-muted text-muted-foreground"
-                        }`}>
-                          {item.windows_version.replace("Microsoft ", "").replace(" Professionnel", " Pro")}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
+                      <WindowsBadge value={item.windows_version} />
                     </td>
                     <td className="whitespace-nowrap px-4 py-2.5">
                       <WarrantyBadge endDate={item.warranty_end_date} />

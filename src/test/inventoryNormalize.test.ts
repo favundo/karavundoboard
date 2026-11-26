@@ -12,6 +12,22 @@ describe('normalizeOs', () => {
     expect(normalizeOs('Microsoft Windows 10 Entreprise')).toBe('Windows 10');
   });
 
+  it("garde l'édition N, seule distinction d'édition conservée", () => {
+    // Relevé OCS du 26/11/2026 : ~590 postes N sur 1248, que le camembert confondait.
+    expect(normalizeOs('Microsoft Windows 11 Professionnel N')).toBe('Windows 11 N');
+    expect(normalizeOs('Microsoft Windows 10 Professionnel N')).toBe('Windows 10 N');
+    expect(normalizeOs('Windows 11 Pro N for Workstations')).toBe('Windows 11 N');
+    expect(normalizeOs('Microsoft Windows 11 Pro N')).toBe('Windows 11 N');
+    // Déjà normalisé : relire la base ne doit pas perdre le N.
+    expect(normalizeOs('Windows 11 N')).toBe('Windows 11 N');
+  });
+
+  it("ne prend pas un n minuscule ou un mot en N pour l'édition", () => {
+    expect(normalizeOs('Microsoft Windows 11 Professionnel')).toBe('Windows 11');
+    expect(normalizeOs('Windows 10 Enterprise n')).toBe('Windows 10');
+    expect(normalizeOs('Windows 11 Home Single Language')).toBe('Windows 11');
+  });
+
   it('distingue les serveurs des postes', () => {
     expect(normalizeOs('Microsoft Windows Server 2019 Standard')).toBe('Windows Server 2019');
     expect(normalizeOs('Windows Server 2012 R2')).toBe('Windows Server 2012 R2');
@@ -66,7 +82,7 @@ describe('inventoryMatchKeys', () => {
 
 describe('ocsHardwareOs', () => {
   it('normalise le libellé OCS', () => {
-    expect(ocsHardwareOs({ OSNAME: 'Microsoft Windows 11 Professionnel N', OSVERSION: '10.0.26200' })).toBe('Windows 11');
+    expect(ocsHardwareOs({ OSNAME: 'Microsoft Windows 11 Professionnel N', OSVERSION: '10.0.26200' })).toBe('Windows 11 N');
   });
 
   it('écarte le faux Vista 6.2.9200 plutôt que de l\'écrire', () => {

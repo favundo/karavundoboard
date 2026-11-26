@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { windowsChartLabel } from "@/lib/windowsVersion";
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 import { useAgencyInventory } from "@/hooks/useAgencyInventory";
 
@@ -11,8 +12,9 @@ const COLORS = [
   "hsl(var(--muted-foreground))",
 ];
 
-const normalizeOs = (v: string): string =>
-  v && v.trim() !== "" ? v.trim() : "Inconnu";
+// Libellé commun à tous les inventaires : les imports Excel ne sont pas
+// normalisés en base, et l'édition N fait sa propre part.
+const normalizeOs = windowsChartLabel;
 
 const CustomTooltip = ({ active, payload, total }: { active?: boolean; payload?: any[]; total: number }) => {
   if (!active || !payload?.length) return null;

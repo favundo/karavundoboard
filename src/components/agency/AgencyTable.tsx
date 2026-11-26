@@ -1,4 +1,6 @@
 import { useState, useMemo } from "react";
+import WindowsBadge from "@/components/WindowsBadge";
+import { windowsLabel } from "@/lib/windowsVersion";
 import { Search, ChevronDown, ChevronUp, Upload, Network, FileSpreadsheet, FileText } from "lucide-react";
 import { useAgencyInventory, type AgencyItem } from "@/hooks/useAgencyInventory";
 import { exportAgencyToCSV, exportAgencyToPDF } from "@/lib/exportUtils";
@@ -23,7 +25,7 @@ const AgencyTable = () => {
   );
 
   const osVersions = useMemo(
-    () => ["Tous", ...Array.from(new Set(items.map((i) => i.os_version ?? "").filter(Boolean))).sort()],
+    () => ["Tous", ...Array.from(new Set(items.map((i) => windowsLabel(i.os_version)).filter(Boolean))).sort()],
     [items]
   );
 
@@ -38,7 +40,7 @@ const AgencyTable = () => {
           item.sn.toLowerCase().includes(s) ||
           (item.dns ?? "").toLowerCase().includes(s);
         const matchAgence = agenceFilter === "Toutes" || item.agence === agenceFilter;
-        const matchOs = osFilter === "Tous" || (item.os_version ?? "") === osFilter;
+        const matchOs = osFilter === "Tous" || windowsLabel(item.os_version) === osFilter;
         return matchSearch && matchAgence && matchOs;
       })
       .sort((a, b) => {
@@ -177,7 +179,7 @@ const AgencyTable = () => {
                      <td className="whitespace-nowrap px-4 py-2.5 font-mono text-primary">{item.asset || "—"}</td>
                      <td className="whitespace-nowrap px-4 py-2.5 font-mono text-muted-foreground">{item.sn || "—"}</td>
                      <td className="whitespace-nowrap px-4 py-2.5 font-mono text-muted-foreground">{item.dns || "—"}</td>
-                     <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground">{item.os_version || "—"}</td>
+                     <td className="whitespace-nowrap px-4 py-2.5"><WindowsBadge value={item.os_version} /></td>
                   </tr>
                 ))}
               </tbody>

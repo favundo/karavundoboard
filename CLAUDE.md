@@ -162,6 +162,13 @@ Professionnel » : sans normalisation le camembert éclate en parts d'un poste.
 Le hors-Windows est regroupé en « Linux » / « macOS », Zorin et Rocky compris —
 ils sont apparus au premier relevé réel, un poste chacun.
 
+**L'édition N est la seule gardée** (« Windows 11 N ») : ~590 postes sur 1248
+dans OCS au 26/11/2026. Pro / Entreprise / Famille sont fondus. Les autres
+inventaires ne sont pas synchronisés et portent le texte brut de l'import : le
+front applique la même normalisation à l'affichage (`src/lib/windowsVersion.ts`,
+badge `WindowsBadge`), tenue égale à celle du serveur par
+`src/test/windowsVersion.test.ts`.
+
 **Une valeur nulle n'est jamais écrite.** Un poste éteint depuis un mois sort des
 outils ; effacer sa version remplacerait une donnée vieillie par une case vide.
 La fraîcheur se lit sur `inventory_items.synced_at` (dernier rapprochement

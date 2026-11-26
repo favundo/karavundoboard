@@ -1,11 +1,13 @@
 import { useMemo } from "react";
+import { windowsChartLabel } from "@/lib/windowsVersion";
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { useInventory } from "@/hooks/useInventory";
 import { InventorySyncButton, LastSyncLabel } from "@/components/dashboard/InventorySyncButton";
 import { type InventoryItem } from "@/data/inventoryData";
 
-const normalizeVersion = (v: string): string =>
-  v && v.trim() !== "" ? v.trim() : "Inconnu";
+// Libellé commun à tous les inventaires : les imports Excel ne sont pas
+// normalisés en base, et l'édition N fait sa propre part.
+const normalizeVersion = windowsChartLabel;
 
 const COLORS = [
   "hsl(var(--primary))",

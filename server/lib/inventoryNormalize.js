@@ -25,12 +25,28 @@ function normalizeOs(raw) {
   const server = /windows\s+server\s+(\d{4})(\s*r2)?/i.exec(s);
   if (server) return `Windows Server ${server[1]}${server[2] ? ' R2' : ''}`;
   const win = /windows\s+(11|10|8\.1|8|7|xp|vista)\b/i.exec(s);
-  if (win) return `Windows ${win[1].toUpperCase() === 'XP' ? 'XP' : win[1]}`;
+  if (win) {
+    const label = `Windows ${win[1].toUpperCase() === 'XP' ? 'XP' : win[1]}`;
+    return isEditionN(s) ? `${label} N` : label;
+  }
   if (/mac\s*os|macos|darwin/i.test(s)) return 'macOS';
   // Zorin et Rocky sont arrivés par le relevé du 16/09/2026 : un poste chacun,
   // que le libellé brut aurait affichés en parts séparées du camembert.
   if (/ubuntu|debian|centos|red\s*hat|fedora|rocky|alma|zorin|suse|mint|arch|linux/i.test(s)) return 'Linux';
   return s;
+}
+
+/**
+ * Édition N (européenne, sans lecteur multimédia) : « Professionnel N »,
+ * « Pro N », « Pro N for Workstations ». C'est la seule distinction d'édition
+ * gardée par normalizeOs — elle se voit à l'usage (codecs, webcam dans Teams),
+ * là où Pro / Entreprise / Famille ne changent rien au support.
+ *
+ * Un N majuscule isolé, sensible à la casse : aucun autre mot des libellés
+ * ESET / OCS ne s'écrit ainsi (relevé OCS du 26/11/2026, 1248 postes).
+ */
+function isEditionN(raw) {
+  return /(^|\s)N(\s|$)/.test(String(raw || ''));
 }
 
 /**
@@ -104,6 +120,7 @@ function latestOcsEntry(entries, shortName) {
 
 module.exports = {
   normalizeOs,
+  isEditionN,
   esetDeviceOs,
   ocsHardwareOs,
   latestOcsEntry,
