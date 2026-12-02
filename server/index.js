@@ -1395,6 +1395,8 @@ function parseArriveeBody(text) {
   };
 }
 
+const { remarqueFromHistory } = require('./lib/arriveeRemarque');
+
 app.get('/api/rt/arrivees', async (req, res) => {
   if (!process.env.RT_USER || !process.env.RT_PASS) {
     return res.status(503).json({ error: 'RT_USER / RT_PASS non configurés' });
@@ -1404,7 +1406,10 @@ app.get('/api/rt/arrivees', async (req, res) => {
     // Historiques récupérés 3 par 3 pour ne pas saturer RT.
     const arrivals = await mapLimit(tickets, 3, async (t) => {
       let body = {};
-      try { body = parseArriveeBody(await rtTicketHistory(t.id)); }
+      try {
+        const history = await rtTicketHistory(t.id);
+        body = { ...parseArriveeBody(history), remarque: remarqueFromHistory(history) };
+      }
       catch (e) { console.error(`[rt-arrivees] history ${t.id}:`, e.message); }
       return { ...t, ...body, responsableEmail: extractResponsableEmail(t.cc) };
     });

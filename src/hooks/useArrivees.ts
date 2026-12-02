@@ -20,6 +20,8 @@ export interface Arrivee {
   societe: string | null;
   dateArrivee: string | null;
   responsableEmail: string | null;
+  /** Paragraphe « Remarque » du mail RH (agence, matériel, consignes…). */
+  remarque: string | null;
 }
 
 export function useArrivees() {

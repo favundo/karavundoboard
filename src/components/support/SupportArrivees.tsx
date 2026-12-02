@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
   UserPlus, ExternalLink, CalendarClock, RefreshCw, Check, X,
-  Send, CheckCircle2, Loader2, KeyRound, Network, AppWindow, Phone,
+  Send, CheckCircle2, Loader2, KeyRound, Network, AppWindow, Phone, MessageSquareText,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -129,10 +129,14 @@ function ArriveeRow({
     }
   };
 
-  const td = 'px-2.5 py-2 border-b border-border/40 align-top';
+  // Avec une remarque, la ligne se prolonge sur une seconde rangée : la bordure
+  // ne passe qu'en dessous de celle-ci, pour que les deux se lisent ensemble.
+  const td = `px-2.5 py-2 align-top ${a.remarque ? '' : 'border-b border-border/40'}`;
+  const rowCls = `${zebra ? 'bg-muted/10' : ''} ${isClosed ? 'opacity-60' : ''}`;
 
   return (
-    <tr className={`transition-colors hover:bg-muted/20 ${zebra ? 'bg-muted/10' : ''} ${isClosed ? 'opacity-60' : ''}`}>
+    <Fragment>
+    <tr className={rowCls}>
       {/* Ticket */}
       <td className={`${td} whitespace-nowrap`}>
         <a
@@ -167,9 +171,11 @@ function ArriveeRow({
       </td>
       {/* Responsable (+ email + société) */}
       <td className={td}>
-        <div className="whitespace-nowrap">{a.responsable ?? <Empty />}</div>
+        <div>{a.responsable ?? <Empty />}</div>
         {a.responsableEmail && (
-          <div className="font-mono text-[11px] text-muted-foreground">{a.responsableEmail}</div>
+          <div className="max-w-[13rem] truncate font-mono text-[11px] text-muted-foreground" title={a.responsableEmail}>
+            {a.responsableEmail}
+          </div>
         )}
         {a.societe && (
           <div className="text-[11px] text-muted-foreground">{a.societe}</div>
@@ -215,13 +221,14 @@ function ArriveeRow({
           </button>
         </div>
       </td>
-      {/* Technicien */}
+      {/* Suivi : technicien + clôture */}
       <td className={td}>
+        <div className="flex w-36 flex-col gap-1">
         <select
           value={wf.technicien ?? ''}
           disabled={isClosed}
           onChange={e => onPatch({ technicien: e.target.value || null })}
-          className="rounded border border-border bg-background px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+          className="w-full rounded border border-border bg-background px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
         >
           <option value="">—</option>
           {technicians.map(t => (
@@ -231,11 +238,8 @@ function ArriveeRow({
             <option value={wf.technicien}>{getTechnicianById(wf.technicien)?.label ?? wf.technicien} (archivé)</option>
           )}
         </select>
-      </td>
-      {/* Clôture */}
-      <td className={`${td} whitespace-nowrap`}>
         {isClosed ? (
-          <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
+          <span className="inline-flex items-center justify-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
             <CheckCircle2 size={12} /> Clôturé
           </span>
         ) : (
@@ -243,20 +247,36 @@ function ArriveeRow({
             type="button"
             onClick={handleClose}
             disabled={closing}
-            className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-destructive hover:text-destructive-foreground hover:border-destructive disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1 rounded border border-border px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-destructive hover:text-destructive-foreground hover:border-destructive disabled:opacity-50"
           >
             {closing ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
             Clôturer
           </button>
         )}
+        </div>
       </td>
     </tr>
+    {a.remarque && (
+      <tr className={rowCls}>
+        <td />
+        <td colSpan={COLS.length - 1} className="px-2.5 pb-2.5 pt-0 border-b border-border/40">
+          <div className="flex items-start gap-2 rounded-md border-l-2 border-amber-400 bg-amber-50/60 px-2.5 py-1.5 text-xs text-foreground dark:bg-amber-950/20">
+            <MessageSquareText size={13} className="mt-0.5 shrink-0 text-amber-600" />
+            <div>
+              <span className="mr-1.5 font-semibold text-amber-700 dark:text-amber-500">Remarque</span>
+              <span className="whitespace-pre-line">{a.remarque}</span>
+            </div>
+          </div>
+        </td>
+      </tr>
+    )}
+    </Fragment>
   );
 }
 
 const COLS = [
   'Ticket', 'Arrivée', 'Collaborateur', 'Service / Fonction', 'Responsable',
-  'Tâches', 'Mot de passe', 'Technicien', 'Clôture',
+  'Tâches', 'Mot de passe', 'Suivi',
 ];
 
 export default function SupportArrivees() {
