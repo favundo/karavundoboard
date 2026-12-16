@@ -57,6 +57,7 @@ const PrinterInventoryTable = () => {
     { key: "asset", label: "Asset", className: "font-mono" },
     { key: "modele", label: "Modèle" },
     { key: "ip", label: "Adresse IP", className: "font-mono text-xs" },
+    { key: "hostname", label: "Nom d'hôte", className: "font-mono text-xs" },
     { key: "sn", label: "N° Série", className: "font-mono text-xs" },
     { key: "service", label: "Service" },
     { key: "date_enregistrement", label: "Date d'enregistrement" },
@@ -167,6 +168,7 @@ const PrinterInventoryTable = () => {
                         "—"
                       )}
                     </td>
+                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-muted-foreground">{p.hostname || "—"}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-muted-foreground">{p.sn || "—"}</td>
                     <td className="whitespace-nowrap px-4 py-2.5">
                       <span className="rounded-md bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground">
