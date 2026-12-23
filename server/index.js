@@ -1420,6 +1420,255 @@ app.get('/api/rt/arrivees', async (req, res) => {
   }
 });
 
+// ─── Profils LDAP (comptes modèles) — onglet Arrivées ─────────────────────────
+// Un profil est un compte modèle tenu dans ldapadm (inactif) : on recopie ses
+// groupes Unix, mailgroups et rôles sur le compte créé par la RH, et on complète
+// pseudo, alias et renvoi d'après les règles de server/lib/ldapProfile.js.
+// Lecture en bind anonyme ; écriture sous LDAP_WRITE_DN (ou LDAP_WRITE_UID,
+// retrouvé par son login) et LDAP_WRITE_PASS. Un compte personnel, même celui
+// d'un technicien qui gère ldapadm, n'a PAS les droits d'écriture du 389 DS :
+// « Insufficient 'write' privilege » sur tout (02/12/2026). On écrit sous le
+// compte de service cs-usr-manager, aux droits limités par ACI (23/12/2026) ;
+// scripts/probe-ldap-rights.js dit ce qu'il peut écrire, sans rien écrire.
+// Ouvert aux techniciens, VÉRIFIÉ ICI sur Remote-Groups (vraie barrière, comme
+// /api/inventory/sync). Le plan est recalculé côté serveur avant d'écrire :
+// ce que le navigateur a affiché n'est jamais repris tel quel.
+
+const { Client: LdapClient, Change: LdapChange, Attribute: LdapAttribute } = require('ldapts');
+const ldapProfile = require('./lib/ldapProfile');
+
+const LDAP_SERVER_URL   = process.env.LDAP_SERVER_URL   || 'ldaps://ldap.in.karavel.com:636';
+const LDAP_BASE         = process.env.LDAP_BASE         || 'dc=karavel,dc=com';
+// Ce qui désigne un compte modèle. Un compte qui n'y répond pas n'est pas
+// proposé, et ne peut pas être appliqué même en forgeant la requête.
+// Les comptes de référence s'appellent kvendeurpmvc, kvendeurfbk… (02/12/2026) ;
+// un autre type de collaborateur s'ajoutera ici, ou par la variable.
+const LDAP_MODEL_FILTER = process.env.LDAP_MODEL_FILTER || '(uid=kvendeur*)';
+const LDAP_ACCOUNT_ATTRS = ['uid', 'cn', 'displayName', 'description', 'givenName', 'sn', 'nickName',
+  'mailAlternateAddress', 'mailForwardingAddress', 'deliveryMode', 'gidNumber', 'accountStatus', 'title', 'service'];
+
+function requestIdentity(req) {
+  const uid = req.get('Remote-User');
+  if (!uid && process.env.DEV_USER) {
+    return { uid: process.env.DEV_USER, groups: (process.env.DEV_GROUPS || `${GROUP_TECH},${GROUP_ADMIN}`).split(',').map(g => g.trim()) };
+  }
+  return { uid: uid || null, groups: (req.get('Remote-Groups') || '').split(',').map(g => g.trim()).filter(Boolean) };
+}
+const isTechOrAdmin = (req) => {
+  const { groups } = requestIdentity(req);
+  return groups.includes(GROUP_TECH) || groups.includes(GROUP_ADMIN);
+};
+
+// RFC 4515 : une valeur insérée dans un filtre.
+const ldapEsc = (v) => String(v).replace(/[\\*()\0]/g, c => '\\' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+const LOGIN_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+
+async function withLdap(fn, bind) {
+  const c = new LdapClient({ url: LDAP_SERVER_URL, timeout: 15000, connectTimeout: 10000 });
+  try {
+    if (bind) await c.bind(bind.dn, bind.pass);
+    return await fn(c);
+  } finally {
+    await c.unbind().catch(() => {});
+  }
+}
+
+async function ldapFindAccount(c, uid, extraFilter = '') {
+  const { searchEntries } = await c.search(LDAP_BASE, {
+    filter: `(&(objectClass=posixAccount)(uid=${ldapEsc(uid)})${extraFilter})`,
+    attributes: LDAP_ACCOUNT_ATTRS,
+  });
+  return searchEntries[0] || null;
+}
+
+async function ldapMemberships(c, account) {
+  const q = (ou, filter, attributes) => c.search(`ou=${ou},${LDAP_BASE}`, { filter, attributes })
+    .then(r => r.searchEntries.map(e => ({ dn: e.dn, cn: String(e.cn), gidNumber: e.gidNumber ?? null, description: e.description ?? null })));
+  // Toujours en séquence : deux recherches simultanées sur une même connexion
+  // bloquent le serveur LDAP, sans que le délai d'expiration de ldapts se
+  // déclenche (constaté le 02/12/2026).
+  const unix       = await q('Groups', `(memberUid=${ldapEsc(account.uid)})`, ['cn', 'gidNumber']);
+  const mailgroups = await q('mailgroups', `(uniqueMember=${ldapEsc(account.dn)})`, ['cn', 'description']);
+  const roles      = await q('roles', `(uniqueMember=${ldapEsc(account.dn)})`, ['cn', 'description']);
+  return { unix, mailgroups, roles };
+}
+
+/** Lit l'arrivée et le modèle, calcule le plan, vérifie les alias. */
+async function ldapComputePlan(c, uid, modelUid, pseudo, poste) {
+  if (!LOGIN_RE.test(uid || '') || !LOGIN_RE.test(modelUid || '')) {
+    const e = new Error('Login ou modèle invalide'); e.status = 400; throw e;
+  }
+  const target = await ldapFindAccount(c, uid);
+  const model  = await ldapFindAccount(c, modelUid, LDAP_MODEL_FILTER);
+  if (!target) { const e = new Error(`Compte ${uid} introuvable dans le LDAP`); e.status = 404; throw e; }
+  if (!model)  { const e = new Error(`${modelUid} n'est pas un compte modèle`); e.status = 404; throw e; }
+
+  const targetMemberships = await ldapMemberships(c, target);
+  poste = ldapProfile.POSTES[poste] ? poste : ldapProfile.guessPoste(target.title);
+  const adjusted = ldapProfile.adjustForPoste(await ldapMemberships(c, model), poste);
+  const modelMemberships = adjusted.memberships;
+  const missingGroups = [];
+  for (const [kind, ou] of [['unix', 'Groups'], ['mailgroups', 'mailgroups'], ['roles', 'roles']]) {
+    for (const cn of adjusted.toResolve[kind]) {
+      const { searchEntries } = await c.search(`ou=${ou},${LDAP_BASE}`, { filter: `(cn=${ldapEsc(cn)})`, attributes: ['cn', 'gidNumber'] });
+      if (searchEntries[0]) modelMemberships[kind].push({ dn: searchEntries[0].dn, cn: String(searchEntries[0].cn), gidNumber: searchEntries[0].gidNumber ?? null });
+      else missingGroups.push(cn);
+    }
+  }
+  const input = { target, model, targetMemberships, modelMemberships, pseudo };
+  let plan = ldapProfile.buildPlan(input);
+
+  // Homonymes du pseudo : montrés avec leur établissement, jamais bloquants
+  // (AB Croisière partage des pseudos avec les agences, voir buildPlan).
+  if (plan.pseudo) {
+    const { searchEntries } = await c.search(`ou=People,${LDAP_BASE}`, {
+      filter: `(nickName=${ldapEsc(plan.pseudo)})`, sizeLimit: 20,
+      attributes: ['uid', 'cn', 'displayName', 'nickName', 'physicalDeliveryOfficeName', 'accountStatus'],
+    }).catch(() => ({ searchEntries: [] }));
+    input.pseudoHolders = searchEntries;
+    plan = ldapProfile.buildPlan(input);
+  }
+
+  // Alias déjà portés ailleurs (un compte ou une liste) : une collision ferait
+  // arriver le courrier d'une autre personne chez le nouveau vendeur.
+  const aliases = plan.attributes.find(a => a.attr === 'mailAlternateAddress')?.add || [];
+  if (aliases.length) {
+    const filter = `(|${aliases.map(a => `(mail=${ldapEsc(a)})(mailAlternateAddress=${ldapEsc(a)})`).join('')})`;
+    const { searchEntries } = await c.search(LDAP_BASE, { filter, attributes: ['uid', 'cn', 'mail', 'mailAlternateAddress'] });
+    const taken = {};
+    for (const e of searchEntries) {
+      if (e.dn.toLowerCase() === target.dn.toLowerCase()) continue;
+      for (const v of [].concat(e.mail || [], e.mailAlternateAddress || [])) taken[String(v).toLowerCase()] = String(e.uid || e.cn);
+    }
+    if (Object.keys(taken).length) plan = ldapProfile.buildPlan({ ...input, takenAliases: taken });
+  }
+
+  // Les modèles et les comptes déjà en service ne se retouchent pas d'ici :
+  // l'outil complète une arrivée, il ne sert pas à distribuer des droits.
+  if (await ldapFindAccount(c, target.uid, LDAP_MODEL_FILTER)) {
+    plan.errors.push(`${target.uid} est lui-même un compte modèle.`);
+  }
+  for (const cn of missingGroups) plan.errors.push(`Le groupe ${cn} du poste n'existe pas dans le LDAP.`);
+  plan.poste = poste;
+  if (String(target.accountStatus || '').toLowerCase() === 'active') {
+    plan.errors.push(`${target.uid} est déjà actif : un profil ne s'applique qu'à un compte que la RH vient de créer.`);
+  }
+
+  const summary = {
+    uid: target.uid, dn: target.dn,
+    name: String(target.displayName || target.cn || target.uid),
+    accountStatus: target.accountStatus || null,
+    service: target.service || null, title: target.title || null,
+  };
+  return { target, model, summary, plan };
+}
+
+const ldapSend = (res, err, tag) => {
+  console.error(`[${tag}]`, err.message);
+  res.status(err.status || 500).json({ error: err.status ? err.message : `Erreur LDAP : ${err.message}` });
+};
+
+// GET /api/ldap/models — les comptes modèles, pour la liste déroulante.
+app.get('/api/ldap/models', async (req, res) => {
+  if (!isTechOrAdmin(req)) return res.status(403).json({ error: 'Réservé aux techniciens' });
+  try {
+    const models = await withLdap(async (c) => {
+      const { searchEntries } = await c.search(LDAP_BASE, {
+        filter: `(&(objectClass=posixAccount)${LDAP_MODEL_FILTER})`, attributes: LDAP_ACCOUNT_ATTRS,
+      });
+      return mapLimit(searchEntries, 1, async (m) => {
+        const g = await ldapMemberships(c, m);
+        return {
+          uid: m.uid,
+          label: String(m.displayName || m.cn || m.uid),
+          description: m.description || m.title || null,
+          hasEmailRule: !ldapProfile.ruleFor(m.uid).missing,
+          counts: {
+            unix: g.unix.filter(x => !ldapProfile.isPersonalGroup(x, m)).length,
+            mailgroups: g.mailgroups.length, roles: g.roles.length,
+          },
+        };
+      });
+    });
+    models.sort((a, b) => a.label.localeCompare(b.label));
+    const postes = Object.entries(ldapProfile.POSTES).map(([id, p]) => ({ id, label: p.label }));
+    res.json({ models, postes, filter: LDAP_MODEL_FILTER, canWrite: !!((process.env.LDAP_WRITE_DN || process.env.LDAP_WRITE_UID) && process.env.LDAP_WRITE_PASS) });
+  } catch (err) { ldapSend(res, err, 'ldap-models'); }
+});
+
+// GET /api/ldap/plan?uid=&model=&pseudo= — l'aperçu, sans rien écrire.
+app.get('/api/ldap/plan', async (req, res) => {
+  if (!isTechOrAdmin(req)) return res.status(403).json({ error: 'Réservé aux techniciens' });
+  try {
+    const { summary, plan } = await withLdap(c => ldapComputePlan(c, req.query.uid, req.query.model, req.query.pseudo || '', req.query.poste));
+    res.json({ account: summary, plan });
+  } catch (err) { ldapSend(res, err, 'ldap-plan'); }
+});
+
+// POST /api/ldap/apply { uid, model, pseudo } — écrit le plan recalculé.
+app.post('/api/ldap/apply', async (req, res) => {
+  if (!isTechOrAdmin(req)) return res.status(403).json({ error: 'Réservé aux techniciens' });
+  const writeUid = process.env.LDAP_WRITE_UID;
+  const writePass = process.env.LDAP_WRITE_PASS;
+  if (!(writeUid || process.env.LDAP_WRITE_DN) || !writePass) {
+    return res.status(503).json({ error: 'LDAP_WRITE_DN (ou LDAP_WRITE_UID) / LDAP_WRITE_PASS non configurés sur le serveur' });
+  }
+  const { uid, model, pseudo, poste } = req.body || {};
+  const tech = requestIdentity(req).uid || '?';
+  try {
+    // Le compte d'écriture est retrouvé par son login, en anonyme.
+    const writeDn = process.env.LDAP_WRITE_DN
+      || (await withLdap(c => ldapFindAccount(c, writeUid)))?.dn;
+    if (!writeDn) return res.status(503).json({ error: `Compte d'écriture ${writeUid} introuvable` });
+
+    const out = await withLdap(async (c) => {
+      const { target, summary, plan } = await ldapComputePlan(c, uid, model, pseudo || '', poste);
+      if (plan.errors.length) { const e = new Error(plan.errors.join(' ')); e.status = 409; throw e; }
+      const results = [];
+      // Les messages du 389 DS portent un saut de ligne et le DN complet : on
+      // les ramène à une ligne lisible dans la fenêtre et le journal.
+      const ldapMsg = (err) => String(err.message || err).replace(/\s+/g, ' ').replace(/ of entry '[^']*'/, '').replace(/ Code: 0x\w+/, '').trim();
+      const tolerate = (err) => /TYPE_OR_VALUE_EXISTS|already exists|code 20\b/i.test(`${err.name} ${err.message} ${err.code}`);
+
+      // La fiche elle-même : une seule modification, atomique côté serveur LDAP.
+      if (plan.attributes.length) {
+        const changes = plan.attributes.map(a => new LdapChange({
+          operation: a.op,
+          modification: new LdapAttribute({ type: a.attr, values: a.add }),
+        }));
+        try { await c.modify(target.dn, changes); results.push({ what: 'Fiche', ok: true, detail: plan.attributes.map(a => a.label).join(', ') }); }
+        catch (err) { results.push({ what: 'Fiche', ok: false, error: ldapMsg(err) }); }
+      }
+      // Les groupes, un par un : un refus sur l'un n'empêche pas les autres.
+      for (const kind of ldapProfile.KINDS) {
+        for (const g of plan.groups[kind.key].add) {
+          try {
+            await c.modify(g.dn, [new LdapChange({
+              operation: 'add',
+              modification: new LdapAttribute({ type: kind.memberAttr, values: [ldapProfile.memberValue(kind.key, target)] }),
+            })]);
+            results.push({ what: `${kind.label} · ${g.cn}`, ok: true });
+          } catch (err) {
+            results.push(tolerate(err) ? { what: `${kind.label} · ${g.cn}`, ok: true, detail: 'déjà membre' }
+                                       : { what: `${kind.label} · ${g.cn}`, ok: false, error: ldapMsg(err) });
+          }
+        }
+      }
+      return { account: summary, plan, results };
+    }, { dn: writeDn, pass: writePass });
+
+    const ko = out.results.filter(r => !r.ok);
+    console.log(`[ldap-profile] ${tech} a appliqué ${model} (${out.plan.poste}) à ${uid} (pseudo ${out.plan.pseudo || '—'}) : `
+      + `${out.results.length - ko.length} ok, ${ko.length} en échec${ko.length ? ' — ' + ko.map(r => `${r.what} : ${r.error}`).join(' · ') : ''}`);
+    res.status(ko.length ? 207 : 200).json(out);
+  } catch (err) {
+    if (/invalid credentials|code 49\b/i.test(`${err.message} ${err.code}`)) {
+      return res.status(503).json({ error: `Le compte d'écriture ${process.env.LDAP_WRITE_DN || writeUid} est refusé par le LDAP (mot de passe ?)` });
+    }
+    ldapSend(res, err, 'ldap-apply');
+  }
+});
+
 // Envoi du mot de passe au responsable. Le mdp transite par la requête mais
 // n'est jamais journalisé ni stocké côté serveur.
 app.post('/api/rt/send-mdp', async (req, res) => {

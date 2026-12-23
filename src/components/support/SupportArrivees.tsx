@@ -11,6 +11,7 @@ import {
   useArriveesWorkflow, useUpdateArriveeWorkflow, type ArriveeWorkflow,
 } from '@/hooks/useArriveesWorkflow';
 import { sendMdp, closeArrivee } from '@/lib/arriveesApi';
+import LdapProfileDialog from './LdapProfileDialog';
 import { useTechnicians, getTechnicianById } from '@/lib/technicians';
 
 const RT_BASE = 'http://rt.in.karavel.com';
@@ -50,18 +51,19 @@ function Countdown({ date }: { date: Date | null }) {
 const Empty = () => <span className="text-muted-foreground/40">—</span>;
 
 // Bascule compacte fait / à faire avec icône + libellé court
+// onClick remplace la bascule : pour LDAP, le clic ouvre la fenêtre de profil.
 function TaskToggle({
-  icon: Icon, label, value, onChange, disabled,
+  icon: Icon, label, value, onChange, onClick, disabled,
 }: {
   icon: LucideIcon; label: string;
-  value: boolean; onChange: (v: boolean) => void; disabled?: boolean;
+  value: boolean; onChange?: (v: boolean) => void; onClick?: () => void; disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       disabled={disabled}
-      onClick={() => onChange(!value)}
-      title={`${label} — ${value ? 'fait' : 'à faire'}`}
+      onClick={() => (onClick ? onClick() : onChange?.(!value))}
+      title={onClick ? `${label} — ${value ? 'fait' : 'à faire'} · ouvrir` : `${label} — ${value ? 'fait' : 'à faire'}`}
       className={`inline-flex w-full items-center gap-1.5 rounded px-2 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
         value
           ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
@@ -94,6 +96,7 @@ function ArriveeRow({
   const [mdp, setMdp] = useState('');
   const [sending, setSending] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [ldapOpen, setLdapOpen] = useState(false);
 
   const d = parseDate(a.dateArrivee);
   const fullName = [a.prenom, a.nom].filter(Boolean).join(' ');
@@ -184,7 +187,7 @@ function ArriveeRow({
       {/* Tâches (LDAP / Logiciels / Téléphone) */}
       <td className={td}>
         <div className="flex w-32 flex-col gap-1">
-          <TaskToggle icon={Network} label="LDAP" value={wf.compte_ldap} disabled={isClosed} onChange={v => onPatch({ compte_ldap: v })} />
+          <TaskToggle icon={Network} label="LDAP" value={wf.compte_ldap} disabled={isClosed} onClick={() => setLdapOpen(true)} />
           <TaskToggle icon={AppWindow} label="Logiciels" value={wf.logiciels_metiers} disabled={isClosed} onChange={v => onPatch({ logiciels_metiers: v })} />
           <TaskToggle icon={Phone} label="Téléphone" value={wf.telephone} disabled={isClosed} onChange={v => onPatch({ telephone: v })} />
         </div>
@@ -255,6 +258,16 @@ function ArriveeRow({
         )}
         </div>
       </td>
+      {ldapOpen && (
+        <LdapProfileDialog
+          arrivee={a}
+          open={ldapOpen}
+          onOpenChange={setLdapOpen}
+          ldapDone={wf.compte_ldap}
+          onToggleDone={v => onPatch({ compte_ldap: v })}
+          onApplied={() => onPatch({ compte_ldap: true })}
+        />
+      )}
     </tr>
     {a.remarque && (
       <tr className={rowCls}>

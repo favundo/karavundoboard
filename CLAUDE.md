@@ -328,6 +328,46 @@ sont jamais envoyés au navigateur.
 
 À retirer (route, lien, endpoint) quand la file sera fermée.
 
+## Profils LDAP (onglet Arrivées)
+
+La RH crée le compte LDAP en même temps que le ticket : inactif, sans pseudo,
+établissement ni renvoi, avec le seul alias prenom.nom. Le bouton « LDAP » d'une
+arrivée ouvre `LdapProfileDialog.tsx` : on choisit un **compte modèle** et un
+pseudo, l'aperçu montre ce qui sera ajouté, puis on applique. Routes
+`GET /api/ldap/models`, `GET /api/ldap/plan`, `POST /api/ldap/apply`
+(`server/index.js`) ; calcul du plan dans `server/lib/ldapProfile.js` (testé,
+`src/test/ldapProfile.test.ts`).
+
+**Les profils sont des comptes modèles tenus dans ldapadm** (`kvendeurfbk`,
+`kvendeurpmvc`, filtre `LDAP_MODEL_FILTER`, défaut `(uid=kvendeur*)`), pas une
+table : on en recopie groupes Unix, mailgroups et rôles. Quand les droits d'un
+type de vendeur changent, on modifie le modèle à la main dans ldapadm — l'outil
+le recopie tel quel (`rdm-users-rh` y est voulu). Alias et renvoi ne peuvent
+pas vivre dans un compte : leurs règles sont dans `RULES` de `ldapProfile.js`.
+
+**On ajoute, on ne retire rien.** Ce que la RH a mis est gardé, une valeur
+différente est signalée. Le compte n'est **ni activé ni doté d'un mot de
+passe** : c'est au technicien, ensuite, dans ldapadm. Le plan est recalculé
+côté serveur avant d'écrire, et le groupe (`karinventaire-tech` ou `-admin`)
+est vérifié côté serveur. Ouvert à tous les techniciens.
+
+**Le compte d'écriture est un compte de service**, `cs-usr-manager`
+(`LDAP_WRITE_UID`, ou `LDAP_WRITE_DN`, + `LDAP_WRITE_PASS`), validé DSI/RSI, aux
+droits limités par ACI à `nickName`, `mailAlternateAddress`,
+`mailForwardingAddress`, `deliveryMode` et à l'appartenance aux groupes. Un
+compte personnel, même de technicien, n'a que la lecture. Connexion en LDAPS
+(`LDAP_SERVER_URL`, défaut `ldaps://ldap.in.karavel.com:636`, cert
+`*.in.karavel.com`) ; la lecture reste anonyme.
+
+**Le piège payé le 23/12/2026 :** la fiche s'écrit en une seule modification
+atomique, et le 389 DS ne nomme que le premier attribut refusé. Un seul droit
+manquant (`deliveryMode`) a fait refuser pseudo, alias et renvoi en bloc, alors
+que les groupes, écrits un par un, passaient. Avant de conclure, lancer
+`server/scripts/probe-ldap-rights.js [uid]` : droits effectifs par attribut
+(contrôle GetEffectiveRights), sans rien écrire, code 1 si un droit manque.
+Réappliquer après correction est sans risque : les groupes déjà posés sont
+reconnus, seul le manquant s'écrit.
+
 ## Key Utilities
 
 - `src/lib/parseInventory.ts` — parses Excel files with flexible French/English column name mapping
