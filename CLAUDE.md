@@ -372,6 +372,32 @@ que les groupes, écrits un par un, passaient. Avant de conclure, lancer
 Réappliquer après correction est sans risque : les groupes déjà posés sont
 reconnus, seul le manquant s'écrit.
 
+## Demandes de logiciels (onglet Arrivées)
+
+Le bouton « Logiciels » d'une arrivée ouvre `LogicielsDialog.tsx` : un ticket
+RT par logiciel coché, dans la file de l'équipe qui le gère. Catalogue et
+rédaction dans `server/lib/logicielsRequests.js` (testé,
+`src/test/logicielsRequests.test.ts`), routes `GET` / `POST
+/api/arrivees/:id/logiciels` (`server/index.js`), techniciens vérifiés côté
+serveur. La case se coche quand les demandes sont créées.
+
+- **Flag venteboo** → file `Paradox` (`RT_PARADOX_QUEUE`), objet « Demande de
+  création de flag », corps UID / Pseudo / Nom / Prénom.
+- **Catalogue produit** → proposé, grisé : action à préciser (23/12/2026).
+
+**Le demandeur est le technicien de l'arrivée** (`arrivees_workflow.technicien`),
+pas celui qui clique : les réponses de l'équipe lui arrivent. Sans technicien
+choisi, rien ne part. Login, nom et prénom sont relus dans le ticket RH, le
+pseudo dans le LDAP : sans pseudo, venteboo attend que le compte LDAP soit
+complété.
+
+**Pas de table : RT est la seule source.** Chaque ticket est lié au ticket
+d'arrivée (`RefersTo`, posé par `/ticket/<id>/links` après la création), et
+c'est ce lien qui retrouve une demande déjà faite — une demande liée ne peut
+pas être refaite. Si le lien échoue, la fenêtre le dit : il faut le poser à la
+main, sinon la demande pourrait être doublée. En local, la lecture du
+technicien exige le Supabase local (Docker).
+
 ## Key Utilities
 
 - `src/lib/parseInventory.ts` — parses Excel files with flexible French/English column name mapping

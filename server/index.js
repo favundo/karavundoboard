@@ -1754,6 +1754,135 @@ app.post('/api/rt/close', async (req, res) => {
   }
 });
 
+// ─── Demandes de logiciels d'une arrivée (onglet Arrivées) ────────────────────
+// Un ticket RT par logiciel, dans la file de l'équipe qui le gère, lié au
+// ticket d'arrivée (RefersTo) : c'est ce lien qui retrouve une demande déjà
+// faite, et empêche de la doubler. Voir server/lib/logicielsRequests.js.
+// Ouvert aux techniciens, vérifié ici. Rien ne vient du navigateur que le
+// numéro d'arrivée et les logiciels cochés : login, nom et prénom sont relus
+// dans le ticket RH, le pseudo dans le LDAP, le demandeur (technicien de
+// l'arrivée, pas celui qui clique) dans arrivees_workflow.
+
+const logiciels = require('./lib/logicielsRequests');
+
+function rtPostForm(path, content) {
+  return new Promise((resolve, reject) => {
+    const base = process.env.RT_URL || 'http://rt.in.karavel.com';
+    const body = new URLSearchParams({ user: process.env.RT_USER, pass: process.env.RT_PASS, content }).toString();
+    const url = new URL(path, base);
+    const lib = url.protocol === 'https:' ? https : http;
+    const req = lib.request({
+      hostname: url.hostname,
+      port: url.port || (url.protocol === 'https:' ? 443 : 80),
+      path: url.pathname,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) },
+    }, (res) => {
+      let data = '';
+      res.on('data', c => { data += c; });
+      res.on('end', () => resolve(data));
+    });
+    req.on('error', reject);
+    req.setTimeout(15000, () => req.destroy(new Error('RT timeout')));
+    req.write(body);
+    req.end();
+  });
+}
+
+// La personne d'une arrivée, relue à la source.
+async function arriveePerson(id) {
+  if (!/^\d+$/.test(String(id))) { const e = new Error('Numéro de ticket invalide'); e.status = 400; throw e; }
+  const show = await rtGet(`/REST/1.0/ticket/${id}/show?${new URLSearchParams({ user: process.env.RT_USER, pass: process.env.RT_PASS })}`);
+  const subject = (show.match(/^Subject:\s*(.*)$/m) || [])[1] || '';
+  if (!/^RT\/[\d.]+ 200/.test(show) || !/creation de compte/i.test(subject)) {
+    const e = new Error(`Le ticket #${id} n'est pas une arrivée`); e.status = 404; throw e;
+  }
+  const { prenom, nom, login } = parseArriveeBody(await rtTicketHistory(id));
+  let pseudo = null;
+  if (login && LOGIN_RE.test(login)) {
+    const account = await withLdap(c => ldapFindAccount(c, login)).catch(() => null);
+    pseudo = account ? ([].concat(account.nickName || [])[0] || null) : null;
+  }
+  return { uid: login || null, nom: nom || null, prenom: prenom || null, pseudo };
+}
+
+// Le technicien qui suit l'arrivée (liste « Technicien » de la carte) : c'est
+// lui le demandeur des tickets, pour que les réponses des équipes lui arrivent.
+async function arriveeTechnician(id) {
+  const { data, error } = await supabase.from('arrivees_workflow').select('technicien').eq('ticket_rt', String(id)).maybeSingle();
+  if (error) { const e = new Error(`Suivi de l'arrivée illisible (Supabase) : ${error.message}`); e.status = 503; throw e; }
+  const uid = data?.technicien || null;
+  if (!uid) return null;
+  return { uid, label: TECHNICIANS[uid]?.label || uid, email: TECHNICIANS[uid]?.email || `${uid}@karavel.com` };
+}
+
+async function logicielExisting(logiciel, arriveeId) {
+  const params = new URLSearchParams({
+    user: process.env.RT_USER, pass: process.env.RT_PASS,
+    query: logiciels.existingQuery(logiciel, arriveeId), orderby: '-Created', format: 'l',
+  });
+  const out = await rtGet(`/REST/1.0/search/ticket?${params}`);
+  if (!/^RT\/[\d.]+ 200/.test(out)) throw new Error('RT a refusé la recherche des demandes');
+  const t = parseRTSearch(out)[0];
+  return t ? { id: t.id, status: t.status, created: t.created } : null;
+}
+
+async function logicielsState(arriveeId) {
+  const [person, technician] = await Promise.all([arriveePerson(arriveeId), arriveeTechnician(arriveeId)]);
+  const items = await Promise.all(logiciels.LOGICIELS.map(async l => ({
+    id: l.id, label: l.label, pending: !!l.pending, queue: l.queue || null,
+    missing: l.pending ? [] : logiciels.missingFields(l, person),
+    existing: l.pending ? null : await logicielExisting(l, arriveeId),
+  })));
+  return { person, technician, items };
+}
+
+// GET /api/arrivees/:id/logiciels — ce qui peut être demandé, et ce qui l'a déjà été.
+app.get('/api/arrivees/:id/logiciels', async (req, res) => {
+  if (!isTechOrAdmin(req)) return res.status(403).json({ error: 'Réservé aux techniciens' });
+  try { res.json(await logicielsState(req.params.id)); }
+  catch (err) {
+    console.error('[logiciels]', err.message);
+    res.status(err.status || 502).json({ error: err.status ? err.message : 'Erreur de lecture RT' });
+  }
+});
+
+// POST /api/arrivees/:id/logiciels { items: ['venteboo'] } — crée les tickets.
+app.post('/api/arrivees/:id/logiciels', async (req, res) => {
+  if (!isTechOrAdmin(req)) return res.status(403).json({ error: 'Réservé aux techniciens' });
+  const ids = [...new Set([].concat(req.body?.items || []).map(String))];
+  if (!ids.length) return res.status(400).json({ error: 'Aucun logiciel choisi' });
+  const tech = requestIdentity(req).uid || '?';
+  const arriveeId = req.params.id;
+  try {
+    const { person, technician, items } = await logicielsState(arriveeId);
+    if (!technician) return res.status(409).json({ error: "Choisis d'abord le technicien de l'arrivée : c'est lui le demandeur des tickets." });
+    const requestor = technician.email;
+    const results = [];
+    for (const id of ids) {
+      const l = logiciels.byId(id);
+      const state = items.find(i => i.id === id);
+      if (!l || l.pending) { results.push({ id, ok: false, error: 'Logiciel inconnu ou pas encore disponible' }); continue; }
+      if (state.existing) { results.push({ id, ok: true, ticket: state.existing.id, detail: 'déjà demandé' }); continue; }
+      if (state.missing.length) { results.push({ id, ok: false, error: `Manque : ${state.missing.join(', ')}` }); continue; }
+
+      const created = logiciels.parseCreated(await rtPostForm('/REST/1.0/ticket/new', logiciels.rtCreateForm({
+        queue: l.queue, requestor, subject: l.subject, text: logiciels.ticketText(l, person),
+      })));
+      if (!created) { results.push({ id, ok: false, error: `RT a refusé la création dans ${l.queue}` }); continue; }
+      const linked = logiciels.linksUpdated(await rtPostForm(`/REST/1.0/ticket/${created}/links`, `RefersTo: ${arriveeId}`).catch(() => ''));
+      results.push({ id, ok: true, ticket: created, ...(linked ? {} : { warning: `Ticket #${created} créé mais pas lié à #${arriveeId} : lie-le à la main, sinon il pourrait être redemandé.` }) });
+    }
+    const ko = results.filter(r => !r.ok);
+    console.log(`[logiciels] ${tech} pour #${arriveeId} (${person.uid}, demandeur ${requestor}) : `
+      + results.map(r => `${r.id} ${r.ok ? `#${r.ticket}${r.detail ? ` (${r.detail})` : ''}` : `échec — ${r.error}`}`).join(' · '));
+    res.status(ko.length ? 207 : 200).json({ results });
+  } catch (err) {
+    console.error('[logiciels]', err.message);
+    res.status(err.status || 502).json({ error: err.status ? err.message : 'Erreur RT' });
+  }
+});
+
 // ─── Config ───────────────────────────────────────────────
 const PORT = process.env.PORT || 3001;
 

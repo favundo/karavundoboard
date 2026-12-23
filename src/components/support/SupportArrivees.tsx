@@ -12,6 +12,7 @@ import {
 } from '@/hooks/useArriveesWorkflow';
 import { sendMdp, closeArrivee } from '@/lib/arriveesApi';
 import LdapProfileDialog from './LdapProfileDialog';
+import LogicielsDialog from './LogicielsDialog';
 import { useTechnicians, getTechnicianById } from '@/lib/technicians';
 
 const RT_BASE = 'http://rt.in.karavel.com';
@@ -97,6 +98,7 @@ function ArriveeRow({
   const [sending, setSending] = useState(false);
   const [closing, setClosing] = useState(false);
   const [ldapOpen, setLdapOpen] = useState(false);
+  const [logicielsOpen, setLogicielsOpen] = useState(false);
 
   const d = parseDate(a.dateArrivee);
   const fullName = [a.prenom, a.nom].filter(Boolean).join(' ');
@@ -188,7 +190,7 @@ function ArriveeRow({
       <td className={td}>
         <div className="flex w-32 flex-col gap-1">
           <TaskToggle icon={Network} label="LDAP" value={wf.compte_ldap} disabled={isClosed} onClick={() => setLdapOpen(true)} />
-          <TaskToggle icon={AppWindow} label="Logiciels" value={wf.logiciels_metiers} disabled={isClosed} onChange={v => onPatch({ logiciels_metiers: v })} />
+          <TaskToggle icon={AppWindow} label="Logiciels" value={wf.logiciels_metiers} disabled={isClosed} onClick={() => setLogicielsOpen(true)} />
           <TaskToggle icon={Phone} label="Téléphone" value={wf.telephone} disabled={isClosed} onChange={v => onPatch({ telephone: v })} />
         </div>
       </td>
@@ -258,6 +260,16 @@ function ArriveeRow({
         )}
         </div>
       </td>
+      {logicielsOpen && (
+        <LogicielsDialog
+          arrivee={a}
+          open={logicielsOpen}
+          onOpenChange={setLogicielsOpen}
+          done={wf.logiciels_metiers}
+          onToggleDone={v => onPatch({ logiciels_metiers: v })}
+          onRequested={() => onPatch({ logiciels_metiers: true })}
+        />
+      )}
       {ldapOpen && (
         <LdapProfileDialog
           arrivee={a}

@@ -1,0 +1,85 @@
+// Demandes de logiciels d'une arrivée (bouton « Logiciels » de l'onglet
+// Arrivées) : chaque logiciel coché ouvre un ticket RT dans la file de l'équipe
+// qui le gère, lié au ticket d'arrivée (RefersTo).
+//
+// Ce module ne parle ni à RT ni au LDAP : il dit quoi demander, rédige le
+// ticket et lit les réponses RT, pour être testé sans réseau
+// (src/test/logicielsRequests.test.ts). La lecture et l'envoi sont dans index.js.
+//
+// Le lien RefersTo vers le ticket d'arrivée n'est pas décoratif : c'est lui qui
+// permet de retrouver une demande déjà envoyée, et donc de ne pas la doubler.
+// Pas de table à tenir — RT est la seule source.
+
+// Ce que le ticket peut porter. Le pseudo vient du LDAP (posé par l'outil
+// « Compléter le compte LDAP ») ; nom, prénom et login viennent du ticket RH.
+const FIELD_LABELS = { uid: 'UID', pseudo: 'Pseudo', nom: 'Nom', prenom: 'Prénom' };
+
+const LOGICIELS = [
+  {
+    id: 'venteboo',
+    label: 'Flag venteboo',
+    queue: process.env.RT_PARADOX_QUEUE || 'Paradox',
+    subject: 'Demande de création de flag',
+    fields: ['uid', 'pseudo', 'nom', 'prenom'],
+    intro: 'Merci de créer le flag venteboo pour :',
+  },
+  {
+    // Demandé le 23/12/2026, action à préciser (file, objet, corps) : proposé
+    // mais pas sélectionnable.
+    id: 'catalogue',
+    label: 'Catalogue produit',
+    pending: true,
+  },
+];
+
+const byId = (id) => LOGICIELS.find(l => l.id === id) || null;
+
+/** Champs requis absents de la personne (pseudo pas encore posé, login manquant…). */
+function missingFields(logiciel, person) {
+  return (logiciel.fields || []).filter(f => !String(person[f] ?? '').trim());
+}
+
+/** Corps du ticket, texte brut. */
+function ticketText(logiciel, person) {
+  const lines = (logiciel.fields || []).map(f => `${FIELD_LABELS[f]} : ${String(person[f] ?? '').trim()}`);
+  return ['Bonjour,', '', logiciel.intro, ...lines, '', 'Merci par avance à vous.'].join('\n');
+}
+
+// Une valeur du formulaire REST 1.0 de RT tient sur une ligne : les suivantes
+// sont des continuations, préfixées d'une espace (une ligne vide devient « »).
+// Un retour chariot ou un saut de ligne dans un champ d'une ligne ouvrirait un
+// nouveau champ : on les écrase.
+const oneLine = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim();
+
+function rtCreateForm({ queue, requestor, subject, text }) {
+  const body = String(text).replace(/\r/g, '').split('\n').map((l, i) => (i === 0 ? l : ` ${l}`)).join('\n');
+  return [
+    'id: ticket/new',
+    `Queue: ${oneLine(queue)}`,
+    `Requestor: ${oneLine(requestor)}`,
+    `Subject: ${oneLine(subject)}`,
+    `Text: ${body}`,
+  ].join('\n');
+}
+
+/** Numéro du ticket créé, ou null si RT a refusé (le corps dit pourquoi). */
+function parseCreated(response) {
+  const s = String(response || '');
+  if (!/^RT\/[\d.]+ 200/.test(s)) return null;
+  const m = s.match(/# Ticket (\d+) created/);
+  return m ? m[1] : null;
+}
+
+/** La réponse RT d'une modification de liens. */
+function linksUpdated(response) {
+  const s = String(response || '');
+  return /^RT\/[\d.]+ 200/.test(s) && /# Links for ticket \d+ updated/i.test(s);
+}
+
+// Requête TicketSQL : les demandes déjà faites pour une arrivée.
+function existingQuery(logiciel, arriveeId) {
+  const esc = (v) => String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  return `Queue = '${esc(logiciel.queue)}' AND Subject = '${esc(logiciel.subject)}' AND RefersTo = '${Number(arriveeId)}'`;
+}
+
+module.exports = { LOGICIELS, byId, missingFields, ticketText, rtCreateForm, parseCreated, linksUpdated, existingQuery };

@@ -1,0 +1,49 @@
+// Demandes de logiciels d'une arrivée — voir /api/arrivees/:id/logiciels dans
+// server/index.js et server/lib/logicielsRequests.js.
+
+export interface LogicielItem {
+  id: string;
+  label: string;
+  /** Proposé mais pas encore actif (action à préciser). */
+  pending: boolean;
+  queue: string | null;
+  /** Champs requis absents, ex. ['pseudo'] tant que le LDAP n'est pas complété. */
+  missing: string[];
+  /** Demande déjà faite : ticket lié à l'arrivée. */
+  existing: { id: string; status: string; created: string } | null;
+}
+
+export interface LogicielsState {
+  person: { uid: string | null; nom: string | null; prenom: string | null; pseudo: string | null };
+  /** Technicien qui suit l'arrivée : demandeur des tickets. null = pas encore choisi. */
+  technician: { uid: string; label: string; email: string } | null;
+  items: LogicielItem[];
+}
+
+export interface LogicielResult {
+  id: string;
+  ok: boolean;
+  ticket?: string;
+  detail?: string;
+  warning?: string;
+  error?: string;
+}
+
+async function json<T>(res: Response, fallback: string): Promise<T> {
+  const body = await res.json().catch(() => null);
+  if (!res.ok && res.status !== 207) throw new Error(body?.error ?? fallback);
+  return body as T;
+}
+
+export async function fetchLogiciels(arriveeId: string): Promise<LogicielsState> {
+  return json(await fetch(`/api/arrivees/${encodeURIComponent(arriveeId)}/logiciels`), 'Impossible de lire les demandes');
+}
+
+export async function requestLogiciels(arriveeId: string, items: string[]) {
+  const res = await fetch(`/api/arrivees/${encodeURIComponent(arriveeId)}/logiciels`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items }),
+  });
+  return json<{ results: LogicielResult[] }>(res, 'Échec de la création des demandes');
+}
