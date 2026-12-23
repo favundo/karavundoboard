@@ -140,11 +140,48 @@ describe('buildPlan', () => {
     expect(plan({ pseudo: '', pseudoHolders: [{ uid: 'x', nickName: 'ines' }] }).homonyms).toEqual([]);
   });
 
-  it('garde un pseudo ou un renvoi existants et le signale', () => {
-    const p = plan({ target: { ...target, nickName: 'nina', mailForwardingAddress: 'autre@karavel.com' } });
+  it('garde un renvoi existant et le signale', () => {
+    const p = plan({ target: { ...target, mailForwardingAddress: 'autre@karavel.com' } });
+    expect(p.attributes.some((a: { attr: string }) => a.attr === 'mailForwardingAddress')).toBe(false);
+    expect(p.warnings).toHaveLength(1);
+  });
+
+  it('garde le pseudo de la fiche quand le champ est vide', () => {
+    const p = plan({ target: { ...target, nickName: 'nina' }, pseudo: '' });
     expect(p.pseudo).toBe('nina');
-    expect(p.attributes.some((a: { attr: string }) => a.attr === 'nickName' || a.attr === 'mailForwardingAddress')).toBe(false);
-    expect(p.warnings).toHaveLength(2);
+    expect(p.attributes.some((a: { attr: string }) => a.attr === 'nickName')).toBe(false);
+  });
+
+  // Erreur de saisie corrigée sur un compte déjà complété (23/12/2026).
+  const corrected = {
+    ...target, nickName: 'laure', deliveryMode: 'forwardOnly',
+    mailForwardingAddress: 'ielaiba@karavel.onmicrosoft.com',
+    mailAlternateAddress: ['ines.elaiba@karavel.com', 'laure@karavel.com', 'laure@promovacances.com', 'contact.agence@karavel.com'],
+  };
+  type Attr = { attr: string; op: string; before: string[]; add: string[]; remove: string[] };
+  const attr = (p: { attributes: Attr[] }, name: string) => p.attributes.find(a => a.attr === name);
+
+  it('change le pseudo et ne retire que les alias tirés de l\'ancien', () => {
+    const p = plan({ target: corrected, pseudo: 'roberto' });
+    expect(p.pseudo).toBe('roberto');
+    expect(attr(p, 'nickName')).toMatchObject({ op: 'replace', before: ['laure'], add: ['roberto'] });
+    const a = attr(p, 'mailAlternateAddress')!;
+    expect(a.remove).toEqual(['laure@karavel.com', 'laure@promovacances.com']);
+    expect(a.add).toEqual(['roberto@karavel.com', 'roberto@promovacances.com']);
+    expect(p.errors).toEqual([]);
+    expect(p.warnings.some((w: string) => w.includes('laure'))).toBe(true);
+  });
+
+  it("retire aussi les alias de l'ancien pseudo posés sous un autre modèle", () => {
+    const p = plan({ target: { ...corrected, mailAlternateAddress: ['ines.elaiba@karavel.com', 'laure@agence.fram.fr', 'ielaiba@agence.fram.fr'] }, pseudo: 'roberto' });
+    // laure@agence.fram.fr vient de la règle FBK ; ielaiba@agence.fram.fr dépend du login, il reste.
+    expect(attr(p, 'mailAlternateAddress')!.remove).toEqual(['laure@agence.fram.fr']);
+  });
+
+  it('le même pseudo, autrement écrit, ne change rien', () => {
+    const p = plan({ target: corrected, pseudo: 'Laure' });
+    expect(attr(p, 'nickName')).toBeUndefined();
+    expect(attr(p, 'mailAlternateAddress')).toBeUndefined();
   });
 
   it('ne fait rien sur un compte déjà complet', () => {

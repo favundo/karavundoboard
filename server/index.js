@@ -1558,6 +1558,7 @@ async function ldapComputePlan(c, uid, modelUid, pseudo, poste) {
     uid: target.uid, dn: target.dn,
     name: String(target.displayName || target.cn || target.uid),
     accountStatus: target.accountStatus || null,
+    pseudo: [].concat(target.nickName || [])[0] || null,
     service: target.service || null, title: target.title || null,
   };
   return { target, model, summary, plan };
@@ -1632,10 +1633,12 @@ app.post('/api/ldap/apply', async (req, res) => {
 
       // La fiche elle-même : une seule modification, atomique côté serveur LDAP.
       if (plan.attributes.length) {
-        const changes = plan.attributes.map(a => new LdapChange({
-          operation: a.op,
-          modification: new LdapAttribute({ type: a.attr, values: a.add }),
-        }));
+        // Retraits d'abord (alias de l'ancien pseudo), ajouts ensuite : le
+        // tout dans la même modification, donc rien ou tout.
+        const changes = plan.attributes.flatMap(a => [
+          ...(a.remove?.length ? [new LdapChange({ operation: 'delete', modification: new LdapAttribute({ type: a.attr, values: a.remove }) })] : []),
+          ...(a.add.length ? [new LdapChange({ operation: a.op, modification: new LdapAttribute({ type: a.attr, values: a.add }) })] : []),
+        ]);
         try { await c.modify(target.dn, changes); results.push({ what: 'Fiche', ok: true, detail: plan.attributes.map(a => a.label).join(', ') }); }
         catch (err) { results.push({ what: 'Fiche', ok: false, error: ldapMsg(err) }); }
       }

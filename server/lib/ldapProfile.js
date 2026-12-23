@@ -10,8 +10,10 @@
 // (src/test/ldapProfile.test.ts). La lecture et l'écriture sont dans index.js.
 //
 // Principe : on AJOUTE, on ne retire ni ne remplace rien de ce que la RH a mis.
-// Une valeur déjà présente et différente (un autre renvoi, un autre pseudo) est
-// gardée et signalée. Le compte n'est ni activé, ni doté d'un mot de passe :
+// Une valeur déjà présente et différente (un autre renvoi) est gardée et
+// signalée. Seule exception : un pseudo saisi différent de celui de la fiche le
+// remplace, et les alias tirés de l'ancien partent avec lui (correction d'une
+// erreur de saisie — le compte est encore inactif). Le compte n'est ni activé, ni doté d'un mot de passe :
 // c'est au technicien, ensuite, dans ldapadm.
 
 // ─── Règles e-mail, par compte modèle ────────────────────────────────────────
@@ -158,10 +160,15 @@ function buildPlan({ target, model, modelMemberships, targetMemberships, pseudo,
   if (wanted && !PSEUDO_RE.test(wanted)) {
     errors.push(`Pseudo « ${pseudo} » invalide (lettres, chiffres, point ou tiret).`);
   } else if (wanted && currentPseudo && lc(currentPseudo) !== wanted) {
-    warnings.push(`La fiche porte déjà le pseudo « ${currentPseudo} » : il est gardé.`);
+    // Correction d'un pseudo mal saisi (demandé le 23/12/2026). Seule exception
+    // au « on ajoute, on ne retire rien » : le compte est encore inactif (vérifié
+    // par l'appelant), et seuls les alias TIRÉS de l'ancien pseudo partent.
+    effectivePseudo = wanted;
+    attributes.push({ attr: 'nickName', label: 'Pseudo', op: 'replace', before: [currentPseudo], add: [wanted], remove: [] });
+    warnings.push(`Pseudo changé : « ${currentPseudo} » → « ${wanted} ». Les alias tirés de « ${currentPseudo} » sont retirés.`);
   } else if (wanted && !currentPseudo) {
     effectivePseudo = wanted;
-    attributes.push({ attr: 'nickName', label: 'Pseudo', op: 'replace', before: [], add: [wanted] });
+    attributes.push({ attr: 'nickName', label: 'Pseudo', op: 'replace', before: [], add: [wanted], remove: [] });
   }
   if (rule.pseudoRequired && !effectivePseudo) {
     errors.push('Ce profil demande un pseudo.');
@@ -171,7 +178,20 @@ function buildPlan({ target, model, modelMemberships, targetMemberships, pseudo,
 
   // Alias
   const currentAliases = asList(target.mailAlternateAddress);
-  const have = new Set(currentAliases.map(lc));
+  // Alias de l'ancien pseudo : ceux qu'une règle, n'importe laquelle (le modèle
+  // a pu changer aussi), aurait tirés de lui. Jamais l'alias prenom.nom de la
+  // RH ni une adresse saisie à la main, qui ne dépendent pas du pseudo.
+  const oldAliases = new Set();
+  if (currentPseudo && effectivePseudo && lc(currentPseudo) !== lc(effectivePseudo)) {
+    for (const r of Object.values(RULES)) {
+      for (const tpl of r.aliases.filter(t => t.includes('{pseudo}'))) {
+        const a = renderTemplate(tpl, { ...vars, pseudo: currentPseudo });
+        if (a) oldAliases.add(lc(a));
+      }
+    }
+  }
+  const removedAliases = currentAliases.filter(a => oldAliases.has(lc(a)));
+  const have = new Set(currentAliases.filter(a => !oldAliases.has(lc(a))).map(lc));
   const newAliases = [];
   for (const tpl of rule.aliases) {
     const a = renderTemplate(tpl, vars);
@@ -184,15 +204,15 @@ function buildPlan({ target, model, modelMemberships, targetMemberships, pseudo,
     have.add(lc(a));
     newAliases.push(a);
   }
-  if (newAliases.length) {
-    attributes.push({ attr: 'mailAlternateAddress', label: 'Aliases e-mail', op: 'add', before: currentAliases, add: newAliases });
+  if (newAliases.length || removedAliases.length) {
+    attributes.push({ attr: 'mailAlternateAddress', label: 'Aliases e-mail', op: 'add', before: currentAliases, add: newAliases, remove: removedAliases });
   }
 
   // Renvoi
   const currentForward = first(target.mailForwardingAddress);
   const forward = rule.forward ? renderTemplate(rule.forward, vars) : null;
   if (forward && !currentForward) {
-    attributes.push({ attr: 'mailForwardingAddress', label: 'Renvoi e-mail', op: 'replace', before: [], add: [forward] });
+    attributes.push({ attr: 'mailForwardingAddress', label: 'Renvoi e-mail', op: 'replace', before: [], add: [forward], remove: [] });
   } else if (forward && lc(currentForward) !== lc(forward)) {
     warnings.push(`Renvoi déjà posé vers ${currentForward} : il est gardé (le profil voudrait ${forward}).`);
   }
@@ -200,7 +220,7 @@ function buildPlan({ target, model, modelMemberships, targetMemberships, pseudo,
   // Renvoi uniquement
   const currentMode = first(target.deliveryMode);
   if (rule.forwardOnly && currentMode !== 'forwardOnly') {
-    attributes.push({ attr: 'deliveryMode', label: 'Renvoi uniquement', op: 'replace', before: currentMode ? [currentMode] : [], add: ['forwardOnly'] });
+    attributes.push({ attr: 'deliveryMode', label: 'Renvoi uniquement', op: 'replace', before: currentMode ? [currentMode] : [], add: ['forwardOnly'], remove: [] });
   }
 
   // Groupes, mailgroups, rôles
@@ -218,7 +238,7 @@ function buildPlan({ target, model, modelMemberships, targetMemberships, pseudo,
     };
   }
 
-  const count = attributes.reduce((n, a) => n + a.add.length, 0)
+  const count = attributes.reduce((n, a) => n + a.add.length + a.remove.length, 0)
     + KINDS.reduce((n, k) => n + groups[k.key].add.length, 0);
 
   const homonyms = effectivePseudo ? pseudoHolders

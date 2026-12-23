@@ -37,7 +37,7 @@ function PlanTable({ plan }: { plan: LdapPlan }) {
   return (
     <div className="border border-border text-xs">
       <div className={`${row} bg-muted/50 font-semibold`}>
-        <div className={cell}>Champ</div><div className={cell}>Actuel</div><div className={cell}>Ajouté</div>
+        <div className={cell}>Champ</div><div className={cell}>Actuel</div><div className={cell}>Changement</div>
       </div>
       {plan.attributes.map(a => (
         <div key={a.attr} className={row}>
@@ -46,6 +46,7 @@ function PlanTable({ plan }: { plan: LdapPlan }) {
             {a.before.length ? a.before.map(v => <div key={v}>{v}</div>) : '—'}
           </div>
           <div className={`${cell} ${mono} break-all font-medium text-emerald-700 dark:text-emerald-400`}>
+            {a.remove?.map(v => <div key={`-${v}`} className="text-red-700 line-through dark:text-red-400">− {v}</div>)}
             {a.add.map(v => <div key={v}>+ {v}</div>)}
           </div>
         </div>
@@ -218,7 +219,7 @@ export default function LdapProfileDialog({
                     id="ldap-pseudo"
                     value={pseudo}
                     onChange={e => setPseudo(e.target.value)}
-                    placeholder={arrivee.prenom?.toLowerCase() ?? 'pseudo'}
+                    placeholder={plan.data?.account?.pseudo ? `${plan.data.account.pseudo} (actuel)` : (arrivee.prenom?.toLowerCase() ?? 'pseudo')}
                     autoComplete="off"
                     className="w-full rounded border border-border bg-background px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
                   />

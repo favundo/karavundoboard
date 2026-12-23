@@ -346,7 +346,11 @@ le recopie tel quel (`rdm-users-rh` y est voulu). Alias et renvoi ne peuvent
 pas vivre dans un compte : leurs règles sont dans `RULES` de `ldapProfile.js`.
 
 **On ajoute, on ne retire rien.** Ce que la RH a mis est gardé, une valeur
-différente est signalée. Le compte n'est **ni activé ni doté d'un mot de
+différente est signalée. **Une seule exception, le pseudo** : en saisir un autre
+que celui de la fiche le remplace (correction d'une erreur de saisie), et les
+alias tirés de l'ancien — d'après n'importe quelle règle de `RULES` — partent
+avec lui ; prenom.nom, `{login}@…` et les adresses ajoutées à la main restent.
+Champ vide = pseudo actuel gardé. Le compte n'est **ni activé ni doté d'un mot de
 passe** : c'est au technicien, ensuite, dans ldapadm. Le plan est recalculé
 côté serveur avant d'écrire, et le groupe (`karinventaire-tech` ou `-admin`)
 est vérifié côté serveur. Ouvert à tous les techniciens.

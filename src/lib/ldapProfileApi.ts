@@ -23,6 +23,8 @@ export interface LdapPlanAttribute {
   op: 'add' | 'replace';
   before: string[];
   add: string[];
+  /** Valeurs retirées : seulement les alias de l'ancien pseudo, quand on le change. */
+  remove: string[];
 }
 
 export interface LdapPlanGroup {
@@ -51,6 +53,8 @@ export interface LdapAccountSummary {
   dn: string;
   name: string;
   accountStatus: string | null;
+  /** nickName actuel de la fiche : vide dans le champ = on le garde. */
+  pseudo: string | null;
   service: string | null;
   title: string | null;
 }
