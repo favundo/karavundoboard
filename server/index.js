@@ -1799,13 +1799,13 @@ async function arriveePerson(id) {
   if (!/^RT\/[\d.]+ 200/.test(show) || !/creation de compte/i.test(subject)) {
     const e = new Error(`Le ticket #${id} n'est pas une arrivée`); e.status = 404; throw e;
   }
-  const { prenom, nom, login } = parseArriveeBody(await rtTicketHistory(id));
+  const { prenom, nom, login, service } = parseArriveeBody(await rtTicketHistory(id));
   let pseudo = null;
   if (login && LOGIN_RE.test(login)) {
     const account = await withLdap(c => ldapFindAccount(c, login)).catch(() => null);
     pseudo = account ? ([].concat(account.nickName || [])[0] || null) : null;
   }
-  return { uid: login || null, nom: nom || null, prenom: prenom || null, pseudo };
+  return { uid: login || null, nom: nom || null, prenom: prenom || null, service: service || null, pseudo };
 }
 
 // La ligne de suivi de l'arrivée : technicien choisi, dates d'envoi des mails.
@@ -1834,11 +1834,12 @@ async function logicielExisting(logiciel, arriveeId) {
   return t ? { id: t.id, status: t.status, created: t.created } : null;
 }
 
-async function logicielsState(arriveeId) {
+async function logicielsState(arriveeId, wanted) {
   const [person, workflow] = await Promise.all([arriveePerson(arriveeId), arriveeWorkflow(arriveeId)]);
-  const items = await Promise.all(logiciels.LOGICIELS.map(async l => ({
+  const items = await Promise.all(wanted.map(async l => ({
     id: l.id, label: l.label, pending: !!l.pending, queue: l.queue || null,
     missing: l.pending ? [] : logiciels.missingFields(l, person),
+    missingOptional: l.pending ? [] : logiciels.missingOptional(l, person),
     existing: l.pending || l.mail ? null : await logicielExisting(l, arriveeId),
     mail: l.mail ? {
       to: l.mail.to, toName: l.mail.toName, subject: l.subject, text: logiciels.mailText(l, person),
@@ -1879,10 +1880,12 @@ async function sendLogicielMail(l, state, arriveeId, technician) {
   }
 }
 
-// GET /api/arrivees/:id/logiciels — ce qui peut être demandé, et ce qui l'a déjà été.
+// GET /api/arrivees/:id/logiciels?group=logiciels|telephone — ce qui peut être demandé, et ce qui l'a déjà été.
 app.get('/api/arrivees/:id/logiciels', async (req, res) => {
   if (!isTechOrAdmin(req)) return res.status(403).json({ error: 'Réservé aux techniciens' });
-  try { res.json(await logicielsState(req.params.id)); }
+  const wanted = logiciels.byGroup(String(req.query.group || 'logiciels'));
+  if (!wanted.length) return res.status(400).json({ error: 'Type de demande inconnu' });
+  try { res.json(await logicielsState(req.params.id, wanted)); }
   catch (err) {
     console.error('[logiciels]', err.message);
     res.status(err.status || 502).json({ error: err.status ? err.message : 'Erreur de lecture RT' });
@@ -1897,7 +1900,7 @@ app.post('/api/arrivees/:id/logiciels', async (req, res) => {
   const tech = requestIdentity(req).uid || '?';
   const arriveeId = req.params.id;
   try {
-    const { person, technician, items } = await logicielsState(arriveeId);
+    const { person, technician, items } = await logicielsState(arriveeId, ids.map(logiciels.byId).filter(Boolean));
     if (!technician) return res.status(409).json({ error: "Choisis d'abord le technicien de l'arrivée : c'est lui le demandeur." });
     const requestor = technician.email;
     const results = [];

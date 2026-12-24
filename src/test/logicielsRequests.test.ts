@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  byId, existingQuery, linksUpdated, mailText, missingFields, parseCreated, rtCreateForm, ticketText,
+  byGroup, byId, existingQuery, linksUpdated, mailText, missingFields, missingOptional, parseCreated, rtCreateForm, ticketText,
 } from '../../server/lib/logicielsRequests.js';
 
 const venteboo = byId('venteboo');
@@ -86,6 +86,40 @@ describe('demande de certificats VPN', () => {
   it('n’exige que le login', () => {
     expect(missingFields(vpn, { uid: 'epagnoux', pseudo: null, nom: null, prenom: null })).toEqual([]);
     expect(missingFields(vpn, { ...person, uid: null })).toEqual(['uid']);
+  });
+});
+
+describe('demande de log téléphonique', () => {
+  const tel = byId('telephone');
+  const full = { ...person, service: 'Agence PARINOR' };
+
+  it('a son propre bouton et va dans Telephonie', () => {
+    expect(tel).toMatchObject({ queue: 'Telephonie', subject: 'Demande de creation de log tel' });
+    expect(byGroup('telephone').map(l => l.id)).toEqual(['telephone']);
+    expect(byGroup('logiciels').map(l => l.id)).toEqual(['venteboo', 'catalogue', 'vpn']);
+  });
+
+  it('rédige le ticket type', () => {
+    expect(ticketText(tel, full)).toBe([
+      'Bonjour,',
+      '',
+      'Merci de créer les Logs téléphoniques pour :',
+      'UID : epagnoux',
+      'Nom : PAGNOUX',
+      'Prénom : Elise',
+      'Pseudo : roberto',
+      'Service : Agence PARINOR',
+      '',
+      'Merci par avance à vous et bonne journée.',
+    ].join('\n'));
+  });
+
+  it('part sans pseudo, mais pas sans les autres champs', () => {
+    const sans = { ...full, pseudo: null };
+    expect(missingFields(tel, sans)).toEqual([]);
+    expect(missingOptional(tel, sans)).toEqual(['pseudo']);
+    expect(ticketText(tel, sans)).not.toContain('Pseudo');
+    expect(missingFields(tel, { ...full, service: null })).toEqual(['service']);
   });
 });
 

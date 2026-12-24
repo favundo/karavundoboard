@@ -394,6 +394,13 @@ serveur. La case se coche quand les demandes sont créées.
 - **VPN** → file `Sysadmin` (`RT_SYSADMIN_QUEUE`), objet « Demande de creation de
   certifs vpn », UID seul. Facultatif : pour les portables Karavel.
 
+Le bouton « Téléphone » ouvre la même fenêtre (`group="telephone"`,
+`?group=telephone`) avec une seule demande, obligatoire et cochée d'avance :
+**log téléphonique** → file `Telephonie` (**sans accents** dans RT,
+`RT_TELEPHONIE_QUEUE`), objet « Demande de creation de log tel », corps UID /
+Nom / Prénom / Pseudo / Service. Le pseudo y est facultatif : absent, sa ligne
+est omise.
+
 **Le demandeur est le technicien de l'arrivée** (`arrivees_workflow.technicien`),
 pas celui qui clique : les réponses de l'équipe lui arrivent. Sans technicien
 choisi, rien ne part. Login, nom et prénom sont relus dans le ticket RH, le

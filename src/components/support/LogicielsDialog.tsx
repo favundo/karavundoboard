@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, AppWindow, CheckCircle2, ExternalLink, Loader2, XCircle } from 'lucide-react';
+import { AlertTriangle, AppWindow, CheckCircle2, ExternalLink, Loader2, Phone, XCircle } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { fetchLogiciels, requestLogiciels, type LogicielResult } from '@/lib/logicielsApi';
+import { fetchLogiciels, requestLogiciels, type LogicielGroup, type LogicielItem, type LogicielResult } from '@/lib/logicielsApi';
 import type { Arrivee } from '@/hooks/useArrivees';
 
-// Fenêtre « Logiciels » de l'onglet Arrivées : on coche les logiciels, un
+// Fenêtre « Logiciels » ou « Téléphone » (prop group) de l'onglet Arrivées : on coche les logiciels, un
 // ticket RT part par logiciel dans la file de l'équipe qui le gère, lié au
 // ticket d'arrivée — ou un mail pour ceux qui n'ont pas de file (catalogue
 // produit), montré avant l'envoi. Une demande déjà faite est montrée avec son ticket, et ne
@@ -18,7 +18,16 @@ import type { Arrivee } from '@/hooks/useArrivees';
 // la carte de l'arrivée, pas celui qui clique.
 
 const RT_BASE = 'http://rt.in.karavel.com';
-const FIELD_LABELS: Record<string, string> = { uid: 'login', pseudo: 'pseudo', nom: 'nom', prenom: 'prénom' };
+const FIELD_LABELS: Record<string, string> = { uid: 'login', pseudo: 'pseudo', nom: 'nom', prenom: 'prénom', service: 'service' };
+
+// Le log téléphonique est obligatoire pour toute arrivée : coché d'avance.
+const GROUPS: Record<LogicielGroup, { title: string; task: string; icon: typeof Phone; preselected: string[] }> = {
+  logiciels: { title: 'Demandes de logiciels', task: 'Logiciels', icon: AppWindow, preselected: [] },
+  telephone: { title: 'Demande de log téléphonique', task: 'Téléphone', icon: Phone, preselected: ['telephone'] },
+};
+
+const isBlocked = (i: LogicielItem) =>
+  i.pending || !!i.existing || !!i.mail?.sentAt || !!i.mail?.unavailable || i.missing.length > 0;
 
 function TicketLink({ id }: { id: string }) {
   return (
@@ -30,8 +39,9 @@ function TicketLink({ id }: { id: string }) {
 }
 
 export default function LogicielsDialog({
-  arrivee, open, onOpenChange, done, onToggleDone, onRequested,
+  group, arrivee, open, onOpenChange, done, onToggleDone, onRequested,
 }: {
+  group: LogicielGroup;
   arrivee: Arrivee;
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -40,13 +50,14 @@ export default function LogicielsDialog({
   onRequested: () => void;
 }) {
   const qc = useQueryClient();
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const { title, task, icon: Icon } = GROUPS[group];
+  const [selected, setSelected] = useState<Set<string>>(new Set(GROUPS[group].preselected));
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<LogicielResult[] | null>(null);
 
   const state = useQuery({
-    queryKey: ['arrivee-logiciels', arrivee.id],
-    queryFn: () => fetchLogiciels(arrivee.id),
+    queryKey: ['arrivee-logiciels', arrivee.id, group],
+    queryFn: () => fetchLogiciels(arrivee.id, group),
     enabled: open,
     staleTime: 0,
   });
@@ -57,10 +68,13 @@ export default function LogicielsDialog({
     return next;
   });
 
+  const items = state.data?.items ?? [];
+  const toSend = items.filter(i => !isBlocked(i) && selected.has(i.id)).map(i => i.id);
+
   const handleSend = async () => {
     setSending(true);
     try {
-      const out = await requestLogiciels(arrivee.id, [...selected]);
+      const out = await requestLogiciels(arrivee.id, toSend);
       setResults(out.results);
       const ko = out.results.filter(r => !r.ok).length;
       if (ko) toast.error(`${ko} demande${ko > 1 ? 's' : ''} en échec`);
@@ -74,7 +88,6 @@ export default function LogicielsDialog({
   };
 
   const fullName = [arrivee.prenom, arrivee.nom].filter(Boolean).join(' ');
-  const items = state.data?.items ?? [];
   const labelOf = (id: string) => items.find(i => i.id === id)?.label ?? id;
   const person = state.data?.person;
 
@@ -83,7 +96,7 @@ export default function LogicielsDialog({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <AppWindow size={16} /> Demandes de logiciels
+            <Icon size={16} /> {title}
           </DialogTitle>
           <DialogDescription>
             {fullName || '—'} · <span className="font-mono">{arrivee.login || 'login inconnu'}</span> · ticket #{arrivee.id}
@@ -127,12 +140,12 @@ export default function LogicielsDialog({
           )}
           <ul className="border border-border text-sm">
             {items.map(i => {
-              const blocked = i.pending || !!i.existing || !!i.mail?.sentAt || !!i.mail?.unavailable || i.missing.length > 0;
+              const blocked = isBlocked(i);
               return (
                 <li key={i.id} className="border-b border-border/50 px-3 py-2 last:border-b-0">
                   <label className={`flex items-start gap-2 ${blocked ? 'cursor-default' : 'cursor-pointer'}`}>
                     <input type="checkbox" className="mt-1" disabled={blocked}
-                      checked={!!i.existing || !!i.mail?.sentAt || selected.has(i.id)} onChange={() => toggle(i.id)} />
+                      checked={!!i.existing || !!i.mail?.sentAt || (!blocked && selected.has(i.id))} onChange={() => toggle(i.id)} />
                     <div className="min-w-0">
                       <div className={i.pending ? 'text-muted-foreground' : 'font-medium'}>{i.label}</div>
                       <div className="text-[11px] text-muted-foreground">
@@ -163,6 +176,11 @@ export default function LogicielsDialog({
                           {i.missing.includes('pseudo') && ' : complète d’abord le compte LDAP'}
                         </div>
                       )}
+                      {!blocked && i.missingOptional.length > 0 && (
+                        <div className="mt-0.5 text-[11px] text-muted-foreground">
+                          Partira sans {i.missingOptional.map(f => FIELD_LABELS[f] ?? f).join(', ')} (pas encore renseigné)
+                        </div>
+                      )}
                     </div>
                   </label>
                 </li>
@@ -175,16 +193,16 @@ export default function LogicielsDialog({
         <DialogFooter className="items-center gap-2 sm:justify-between">
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
             <input type="checkbox" checked={done} onChange={e => onToggleDone(e.target.checked)} />
-            Tâche Logiciels faite
+            Tâche {task} faite
           </label>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
               {results ? 'Fermer' : 'Annuler'}
             </Button>
             {!results && (
-              <Button size="sm" onClick={handleSend} disabled={!selected.size || sending || !state.data?.technician}>
+              <Button size="sm" onClick={handleSend} disabled={!toSend.length || sending || !state.data?.technician}>
                 {sending && <Loader2 size={13} className="mr-1.5 animate-spin" />}
-                {selected.size > 1 ? `Envoyer ${selected.size} demandes` : 'Envoyer la demande'}
+                {toSend.length > 1 ? `Envoyer ${toSend.length} demandes` : 'Envoyer la demande'}
               </Button>
             )}
           </div>

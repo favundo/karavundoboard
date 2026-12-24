@@ -1,6 +1,9 @@
 // Demandes de logiciels d'une arrivée — voir /api/arrivees/:id/logiciels dans
 // server/index.js et server/lib/logicielsRequests.js.
 
+/** Le bouton de la carte d'arrivée d'où part la demande. */
+export type LogicielGroup = 'logiciels' | 'telephone';
+
 export interface LogicielItem {
   id: string;
   label: string;
@@ -9,6 +12,8 @@ export interface LogicielItem {
   queue: string | null;
   /** Champs requis absents, ex. ['pseudo'] tant que le LDAP n'est pas complété. */
   missing: string[];
+  /** Champs facultatifs absents : la demande part sans eux. */
+  missingOptional: string[];
   /** Demande déjà faite : ticket lié à l'arrivée. */
   existing: { id: string; status: string; created: string } | null;
   /** Demande faite par mail et non par ticket RT. */
@@ -26,7 +31,7 @@ export interface LogicielItem {
 }
 
 export interface LogicielsState {
-  person: { uid: string | null; nom: string | null; prenom: string | null; pseudo: string | null };
+  person: { uid: string | null; nom: string | null; prenom: string | null; service: string | null; pseudo: string | null };
   /** Technicien qui suit l'arrivée : demandeur des tickets. null = pas encore choisi. */
   technician: { uid: string; label: string; email: string } | null;
   items: LogicielItem[];
@@ -47,8 +52,8 @@ async function json<T>(res: Response, fallback: string): Promise<T> {
   return body as T;
 }
 
-export async function fetchLogiciels(arriveeId: string): Promise<LogicielsState> {
-  return json(await fetch(`/api/arrivees/${encodeURIComponent(arriveeId)}/logiciels`), 'Impossible de lire les demandes');
+export async function fetchLogiciels(arriveeId: string, group: LogicielGroup): Promise<LogicielsState> {
+  return json(await fetch(`/api/arrivees/${encodeURIComponent(arriveeId)}/logiciels?group=${group}`), 'Impossible de lire les demandes');
 }
 
 export async function requestLogiciels(arriveeId: string, items: string[]) {

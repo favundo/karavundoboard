@@ -1,5 +1,5 @@
-// Demandes de logiciels d'une arrivée (bouton « Logiciels » de l'onglet
-// Arrivées) : chaque logiciel coché ouvre un ticket RT dans la file de l'équipe
+// Demandes d'une arrivée (boutons « Logiciels » et « Téléphone » de l'onglet
+// Arrivées, distingués par `group`) : chaque logiciel coché ouvre un ticket RT dans la file de l'équipe
 // qui le gère, lié au ticket d'arrivée (RefersTo) — ou, pour ceux qui n'ont pas
 // de file RT (`mail`), envoie un mail à la personne qui le gère.
 //
@@ -14,7 +14,7 @@
 
 // Ce que le ticket peut porter. Le pseudo vient du LDAP (posé par l'outil
 // « Compléter le compte LDAP ») ; nom, prénom et login viennent du ticket RH.
-const FIELD_LABELS = { uid: 'UID', pseudo: 'Pseudo', nom: 'Nom', prenom: 'Prénom' };
+const FIELD_LABELS = { uid: 'UID', pseudo: 'Pseudo', nom: 'Nom', prenom: 'Prénom', service: 'Service' };
 
 const LOGICIELS = [
   {
@@ -60,13 +60,36 @@ const LOGICIELS = [
       'Merci par avance à vous et bonne journée.',
     ],
   },
+  {
+    // Bouton « Téléphone ». La file RT s'appelle « Telephonie », sans accents.
+    id: 'telephone',
+    group: 'telephone',
+    label: 'Log téléphonique',
+    queue: process.env.RT_TELEPHONIE_QUEUE || 'Telephonie',
+    subject: 'Demande de creation de log tel',
+    fields: ['uid', 'nom', 'prenom', 'pseudo', 'service'],
+    optional: ['pseudo'],
+    intro: 'Merci de créer les Logs téléphoniques pour :',
+    closing: 'Merci par avance à vous et bonne journée.',
+  },
 ];
+
+/** Les demandes d'un bouton : « logiciels » (par défaut) ou « telephone ». */
+const byGroup = (group) => LOGICIELS.filter(l => (l.group || 'logiciels') === group);
 
 const byId = (id) => LOGICIELS.find(l => l.id === id) || null;
 
+const emptyFields = (logiciel, person) =>
+  (logiciel.fields || []).filter(f => !String(person[f] ?? '').trim());
+
 /** Champs requis absents de la personne (pseudo pas encore posé, login manquant…). */
 function missingFields(logiciel, person) {
-  return (logiciel.fields || []).filter(f => !String(person[f] ?? '').trim());
+  return emptyFields(logiciel, person).filter(f => !(logiciel.optional || []).includes(f));
+}
+
+/** Champs facultatifs absents : la demande part sans eux. */
+function missingOptional(logiciel, person) {
+  return emptyFields(logiciel, person).filter(f => (logiciel.optional || []).includes(f));
 }
 
 const fieldValues = (logiciel, person) =>
@@ -75,8 +98,9 @@ const fieldValues = (logiciel, person) =>
 /** Corps du ticket, texte brut : le texte propre au logiciel, sinon la liste des champs. */
 function ticketText(logiciel, person) {
   if (logiciel.body) return logiciel.body(fieldValues(logiciel, person)).join('\n');
-  const lines = (logiciel.fields || []).map(f => `${FIELD_LABELS[f]} : ${String(person[f] ?? '').trim()}`);
-  return ['Bonjour,', '', logiciel.intro, ...lines, '', 'Merci par avance à vous.'].join('\n');
+  const skipped = missingOptional(logiciel, person);
+  const lines = (logiciel.fields || []).filter(f => !skipped.includes(f)).map(f => `${FIELD_LABELS[f]} : ${String(person[f] ?? '').trim()}`);
+  return ['Bonjour,', '', logiciel.intro, ...lines, '', logiciel.closing || 'Merci par avance à vous.'].join('\n');
 }
 
 /** Corps du mail, texte brut. */
@@ -121,4 +145,4 @@ function existingQuery(logiciel, arriveeId) {
   return `Queue = '${esc(logiciel.queue)}' AND Subject = '${esc(logiciel.subject)}' AND RefersTo = '${Number(arriveeId)}'`;
 }
 
-module.exports = { LOGICIELS, byId, missingFields, ticketText, mailText, rtCreateForm, parseCreated, linksUpdated, existingQuery };
+module.exports = { LOGICIELS, byId, byGroup, missingFields, missingOptional, ticketText, mailText, rtCreateForm, parseCreated, linksUpdated, existingQuery };

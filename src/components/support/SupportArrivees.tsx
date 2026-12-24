@@ -99,6 +99,7 @@ function ArriveeRow({
   const [closing, setClosing] = useState(false);
   const [ldapOpen, setLdapOpen] = useState(false);
   const [logicielsOpen, setLogicielsOpen] = useState(false);
+  const [telephoneOpen, setTelephoneOpen] = useState(false);
 
   const d = parseDate(a.dateArrivee);
   const fullName = [a.prenom, a.nom].filter(Boolean).join(' ');
@@ -191,7 +192,7 @@ function ArriveeRow({
         <div className="flex w-32 flex-col gap-1">
           <TaskToggle icon={Network} label="LDAP" value={wf.compte_ldap} disabled={isClosed} onClick={() => setLdapOpen(true)} />
           <TaskToggle icon={AppWindow} label="Logiciels" value={wf.logiciels_metiers} disabled={isClosed} onClick={() => setLogicielsOpen(true)} />
-          <TaskToggle icon={Phone} label="Téléphone" value={wf.telephone} disabled={isClosed} onChange={v => onPatch({ telephone: v })} />
+          <TaskToggle icon={Phone} label="Téléphone" value={wf.telephone} disabled={isClosed} onClick={() => setTelephoneOpen(true)} />
         </div>
       </td>
       {/* Mot de passe */}
@@ -262,12 +263,24 @@ function ArriveeRow({
       </td>
       {logicielsOpen && (
         <LogicielsDialog
+          group="logiciels"
           arrivee={a}
           open={logicielsOpen}
           onOpenChange={setLogicielsOpen}
           done={wf.logiciels_metiers}
           onToggleDone={v => onPatch({ logiciels_metiers: v })}
           onRequested={() => onPatch({ logiciels_metiers: true })}
+        />
+      )}
+      {telephoneOpen && (
+        <LogicielsDialog
+          group="telephone"
+          arrivee={a}
+          open={telephoneOpen}
+          onOpenChange={setTelephoneOpen}
+          done={wf.telephone}
+          onToggleDone={v => onPatch({ telephone: v })}
+          onRequested={() => onPatch({ telephone: true })}
         />
       )}
       {ldapOpen && (
