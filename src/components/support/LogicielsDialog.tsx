@@ -52,6 +52,8 @@ export default function LogicielsDialog({
   const qc = useQueryClient();
   const { title, task, icon: Icon } = GROUPS[group];
   const [selected, setSelected] = useState<Set<string>>(new Set(GROUPS[group].preselected));
+  // Par demande puis par champ : { telephone: { service: 'Agence' } }
+  const [choices, setChoices] = useState<Record<string, Record<string, string>>>({});
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<LogicielResult[] | null>(null);
 
@@ -70,11 +72,13 @@ export default function LogicielsDialog({
 
   const items = state.data?.items ?? [];
   const toSend = items.filter(i => !isBlocked(i) && selected.has(i.id)).map(i => i.id);
+  const choiceMissing = items.some(i => toSend.includes(i.id)
+    && Object.keys(i.choices).some(f => !choices[i.id]?.[f]));
 
   const handleSend = async () => {
     setSending(true);
     try {
-      const out = await requestLogiciels(arrivee.id, toSend);
+      const out = await requestLogiciels(arrivee.id, toSend, choices);
       setResults(out.results);
       const ko = out.results.filter(r => !r.ok).length;
       if (ko) toast.error(`${ko} demande${ko > 1 ? 's' : ''} en échec`);
@@ -183,6 +187,25 @@ export default function LogicielsDialog({
                       )}
                     </div>
                   </label>
+                  {!blocked && selected.has(i.id) && Object.entries(i.choices).map(([field, options]) => (
+                    <div key={field} className="ml-5 mt-2 text-xs">
+                      <label className="flex items-center gap-2">
+                        <span className="font-medium first-letter:uppercase">{FIELD_LABELS[field] ?? field} *</span>
+                        <select
+                          required
+                          value={choices[i.id]?.[field] ?? ''}
+                          onChange={e => { const v = e.target.value; setChoices(p => ({ ...p, [i.id]: { ...p[i.id], [field]: v } })); }}
+                          className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                        >
+                          <option value="" disabled>À choisir…</option>
+                          {options.map(o => <option key={o} value={o}>{o}</option>)}
+                        </select>
+                      </label>
+                      {field === 'service' && person?.service && (
+                        <div className="mt-1 text-[11px] text-muted-foreground">Indiqué par la RH : {person.service}</div>
+                      )}
+                    </div>
+                  ))}
                 </li>
               );
             })}
@@ -200,7 +223,7 @@ export default function LogicielsDialog({
               {results ? 'Fermer' : 'Annuler'}
             </Button>
             {!results && (
-              <Button size="sm" onClick={handleSend} disabled={!toSend.length || sending || !state.data?.technician}>
+              <Button size="sm" onClick={handleSend} disabled={!toSend.length || choiceMissing || sending || !state.data?.technician}>
                 {sending && <Loader2 size={13} className="mr-1.5 animate-spin" />}
                 {toSend.length > 1 ? `Envoyer ${toSend.length} demandes` : 'Envoyer la demande'}
               </Button>

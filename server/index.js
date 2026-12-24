@@ -1761,7 +1761,7 @@ app.post('/api/rt/close', async (req, res) => {
 // mail part à son responsable, daté dans arrivees_workflow.
 // Voir server/lib/logicielsRequests.js.
 // Ouvert aux techniciens, vérifié ici. Rien ne vient du navigateur que le
-// numéro d'arrivée et les logiciels cochés : login, nom et prénom sont relus
+// numéro d'arrivée, les logiciels cochés et les choix en liste fermée : login, nom et prénom sont relus
 // dans le ticket RH, le pseudo dans le LDAP, le demandeur (technicien de
 // l'arrivée, pas celui qui clique) dans arrivees_workflow.
 
@@ -1839,6 +1839,7 @@ async function logicielsState(arriveeId, wanted) {
   const items = await Promise.all(wanted.map(async l => ({
     id: l.id, label: l.label, pending: !!l.pending, queue: l.queue || null,
     missing: l.pending ? [] : logiciels.missingFields(l, person),
+    choices: l.choices || {},
     missingOptional: l.pending ? [] : logiciels.missingOptional(l, person),
     existing: l.pending || l.mail ? null : await logicielExisting(l, arriveeId),
     mail: l.mail ? {
@@ -1892,7 +1893,7 @@ app.get('/api/arrivees/:id/logiciels', async (req, res) => {
   }
 });
 
-// POST /api/arrivees/:id/logiciels { items: ['venteboo'] } — crée les tickets, envoie les mails.
+// POST /api/arrivees/:id/logiciels { items: ['venteboo'], choices: { telephone: { service } } } — crée les tickets, envoie les mails.
 app.post('/api/arrivees/:id/logiciels', async (req, res) => {
   if (!isTechOrAdmin(req)) return res.status(403).json({ error: 'Réservé aux techniciens' });
   const ids = [...new Set([].concat(req.body?.items || []).map(String))];
@@ -1910,10 +1911,12 @@ app.post('/api/arrivees/:id/logiciels', async (req, res) => {
       if (!l || l.pending) { results.push({ id, ok: false, error: 'Logiciel inconnu ou pas encore disponible' }); continue; }
       if (state.existing) { results.push({ id, ok: true, ticket: state.existing.id, detail: 'déjà demandé' }); continue; }
       if (state.missing.length) { results.push({ id, ok: false, error: `Manque : ${state.missing.join(', ')}` }); continue; }
+      const chosen = logiciels.resolveChoices(l, req.body?.choices?.[id]);
+      if (chosen.invalid.length) { results.push({ id, ok: false, error: `À choisir dans la liste : ${chosen.invalid.join(', ')}` }); continue; }
       if (l.mail) { results.push({ id, ...await sendLogicielMail(l, state, arriveeId, technician) }); continue; }
 
       const created = logiciels.parseCreated(await rtPostForm('/REST/1.0/ticket/new', logiciels.rtCreateForm({
-        queue: l.queue, requestor, subject: l.subject, text: logiciels.ticketText(l, person),
+        queue: l.queue, requestor, subject: l.subject, text: logiciels.ticketText(l, { ...person, ...chosen.values }),
       })));
       if (!created) { results.push({ id, ok: false, error: `RT a refusé la création dans ${l.queue}` }); continue; }
       const linked = logiciels.linksUpdated(await rtPostForm(`/REST/1.0/ticket/${created}/links`, `RefersTo: ${arriveeId}`).catch(() => ''));

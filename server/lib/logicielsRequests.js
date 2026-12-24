@@ -16,6 +16,15 @@
 // « Compléter le compte LDAP ») ; nom, prénom et login viennent du ticket RH.
 const FIELD_LABELS = { uid: 'UID', pseudo: 'Pseudo', nom: 'Nom', prenom: 'Prénom', service: 'Service' };
 
+// Services attendus par l'équipe Téléphonie (liste fournie le 24/12/2026). Le
+// service écrit par la RH ne suit pas cette liste : le technicien choisit.
+const SERVICES_TEL = [
+  'Administration et finance', 'Agence', 'Backoffice', 'CE', 'Call center AB',
+  'Communication et Design', 'Data Client', 'Design', 'Direction Produit',
+  "Direction d'exploitation", 'Groupes', 'Informatique', 'Juridique', 'Marketing',
+  'Presidence', 'Production', 'Qualite', 'Relation Client', 'Ressources Humaines',
+];
+
 const LOGICIELS = [
   {
     id: 'venteboo',
@@ -69,6 +78,7 @@ const LOGICIELS = [
     subject: 'Demande de creation de log tel',
     fields: ['uid', 'nom', 'prenom', 'pseudo', 'service'],
     optional: ['pseudo'],
+    choices: { service: SERVICES_TEL },
     intro: 'Merci de créer les Logs téléphoniques pour :',
     closing: 'Merci par avance à vous et bonne journée.',
   },
@@ -84,7 +94,22 @@ const emptyFields = (logiciel, person) =>
 
 /** Champs requis absents de la personne (pseudo pas encore posé, login manquant…). */
 function missingFields(logiciel, person) {
-  return emptyFields(logiciel, person).filter(f => !(logiciel.optional || []).includes(f));
+  return emptyFields(logiciel, person)
+    .filter(f => !(logiciel.optional || []).includes(f) && !logiciel.choices?.[f]);
+}
+
+/**
+ * Les champs choisis par le technicien dans une liste fermée. Ce qui n'est pas
+ * dans la liste est refusé, jamais remplacé par la valeur du ticket RH.
+ */
+function resolveChoices(logiciel, given) {
+  const values = {};
+  const invalid = [];
+  for (const [field, options] of Object.entries(logiciel.choices || {})) {
+    if (options.includes(given?.[field])) values[field] = given[field];
+    else invalid.push(field);
+  }
+  return { values, invalid };
 }
 
 /** Champs facultatifs absents : la demande part sans eux. */
@@ -145,4 +170,4 @@ function existingQuery(logiciel, arriveeId) {
   return `Queue = '${esc(logiciel.queue)}' AND Subject = '${esc(logiciel.subject)}' AND RefersTo = '${Number(arriveeId)}'`;
 }
 
-module.exports = { LOGICIELS, byId, byGroup, missingFields, missingOptional, ticketText, mailText, rtCreateForm, parseCreated, linksUpdated, existingQuery };
+module.exports = { LOGICIELS, byId, byGroup, missingFields, missingOptional, resolveChoices, ticketText, mailText, rtCreateForm, parseCreated, linksUpdated, existingQuery };

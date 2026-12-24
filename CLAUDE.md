@@ -399,7 +399,9 @@ Le bouton « Téléphone » ouvre la même fenêtre (`group="telephone"`,
 **log téléphonique** → file `Telephonie` (**sans accents** dans RT,
 `RT_TELEPHONIE_QUEUE`), objet « Demande de creation de log tel », corps UID /
 Nom / Prénom / Pseudo / Service. Le pseudo y est facultatif : absent, sa ligne
-est omise.
+est omise. Le **service se choisit dans une liste fermée** (`SERVICES_TEL`),
+vérifiée côté serveur : celui de la RH ne suit pas cette liste, il est seulement
+rappelé sous le choix.
 
 **Le demandeur est le technicien de l'arrivée** (`arrivees_workflow.technicien`),
 pas celui qui clique : les réponses de l'équipe lui arrivent. Sans technicien

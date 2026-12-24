@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  byGroup, byId, existingQuery, linksUpdated, mailText, missingFields, missingOptional, parseCreated, rtCreateForm, ticketText,
+  byGroup, byId, existingQuery, linksUpdated, mailText, missingFields, missingOptional, parseCreated, resolveChoices, rtCreateForm, ticketText,
 } from '../../server/lib/logicielsRequests.js';
 
 const venteboo = byId('venteboo');
@@ -91,7 +91,7 @@ describe('demande de certificats VPN', () => {
 
 describe('demande de log téléphonique', () => {
   const tel = byId('telephone');
-  const full = { ...person, service: 'Agence PARINOR' };
+  const full = { ...person, service: 'Agence' };
 
   it('a son propre bouton et va dans Telephonie', () => {
     expect(tel).toMatchObject({ queue: 'Telephonie', subject: 'Demande de creation de log tel' });
@@ -108,7 +108,7 @@ describe('demande de log téléphonique', () => {
       'Nom : PAGNOUX',
       'Prénom : Elise',
       'Pseudo : roberto',
-      'Service : Agence PARINOR',
+      'Service : Agence',
       '',
       'Merci par avance à vous et bonne journée.',
     ].join('\n'));
@@ -119,7 +119,16 @@ describe('demande de log téléphonique', () => {
     expect(missingFields(tel, sans)).toEqual([]);
     expect(missingOptional(tel, sans)).toEqual(['pseudo']);
     expect(ticketText(tel, sans)).not.toContain('Pseudo');
-    expect(missingFields(tel, { ...full, service: null })).toEqual(['service']);
+    expect(missingFields(tel, { ...full, uid: null })).toEqual(['uid']);
+  });
+
+  it('exige un service de la liste, sans reprendre celui de la RH', () => {
+    expect(tel.choices.service).toHaveLength(19);
+    expect(resolveChoices(tel, { service: 'Agence' })).toEqual({ values: { service: 'Agence' }, invalid: [] });
+    expect(resolveChoices(tel, { service: 'Agence PARINOR' }).invalid).toEqual(['service']);
+    expect(resolveChoices(tel, undefined).invalid).toEqual(['service']);
+    expect(missingFields(tel, { ...full, service: null })).toEqual([]);
+    expect(resolveChoices(venteboo, undefined)).toEqual({ values: {}, invalid: [] });
   });
 });
 

@@ -14,6 +14,8 @@ export interface LogicielItem {
   missing: string[];
   /** Champs facultatifs absents : la demande part sans eux. */
   missingOptional: string[];
+  /** Champs à choisir par le technicien dans une liste fermée. */
+  choices: Record<string, string[]>;
   /** Demande déjà faite : ticket lié à l'arrivée. */
   existing: { id: string; status: string; created: string } | null;
   /** Demande faite par mail et non par ticket RT. */
@@ -56,11 +58,13 @@ export async function fetchLogiciels(arriveeId: string, group: LogicielGroup): P
   return json(await fetch(`/api/arrivees/${encodeURIComponent(arriveeId)}/logiciels?group=${group}`), 'Impossible de lire les demandes');
 }
 
-export async function requestLogiciels(arriveeId: string, items: string[]) {
+export async function requestLogiciels(
+  arriveeId: string, items: string[], choices: Record<string, Record<string, string>>,
+) {
   const res = await fetch(`/api/arrivees/${encodeURIComponent(arriveeId)}/logiciels`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items }),
+    body: JSON.stringify({ items, choices }),
   });
   return json<{ results: LogicielResult[] }>(res, 'Échec de la création des demandes');
 }
