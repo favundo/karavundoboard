@@ -161,8 +161,9 @@ function ArriveeRow({
         </div>
         <Countdown date={d} />
       </td>
-      {/* Collaborateur (+ login) */}
-      <td className={`${td} whitespace-nowrap`}>
+      {/* Collaborateur (+ login) — un nom long passe à la ligne : insécable, il
+          élargissait le tableau et coupait la colonne Suivi. */}
+      <td className={`${td} min-w-[7rem]`}>
         <div className="font-medium">{fullName || <Empty />}</div>
         {a.login && (
           <div className="font-mono text-[11px] text-muted-foreground">{a.login}</div>
@@ -179,7 +180,7 @@ function ArriveeRow({
       <td className={td}>
         <div>{a.responsable ?? <Empty />}</div>
         {a.responsableEmail && (
-          <div className="max-w-[13rem] truncate font-mono text-[11px] text-muted-foreground" title={a.responsableEmail}>
+          <div className="max-w-[11rem] truncate font-mono text-[11px] text-muted-foreground" title={a.responsableEmail}>
             {a.responsableEmail}
           </div>
         )}
