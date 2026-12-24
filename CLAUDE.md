@@ -391,6 +391,8 @@ serveur. La case se coche quand les demandes sont créées.
   `arrivees_workflow.catalogue_mail_at` et bloque un second envoi ; sans la
   colonne (migration `20261224000000`, à passer à la main en prod), l'envoi est
   bloqué, le reste marche.
+- **VPN** → file `Sysadmin` (`RT_SYSADMIN_QUEUE`), objet « Demande de creation de
+  certifs vpn », UID seul. Facultatif : pour les portables Karavel.
 
 **Le demandeur est le technicien de l'arrivée** (`arrivees_workflow.technicien`),
 pas celui qui clique : les réponses de l'équipe lui arrivent. Sans technicien

@@ -65,6 +65,30 @@ describe('demande d’accès au catalogue produit', () => {
   });
 });
 
+describe('demande de certificats VPN', () => {
+  const vpn = byId('vpn');
+
+  it('va dans Sysadmin avec l’objet demandé', () => {
+    expect(vpn).toMatchObject({ queue: 'Sysadmin', subject: 'Demande de creation de certifs vpn' });
+  });
+
+  it('rédige le ticket type avec l’UID', () => {
+    expect(ticketText(vpn, person)).toBe([
+      'Bonjour,',
+      '',
+      'Merci de créer les certificats VPN en full access pour : epagnoux',
+      'Pour installation sur pc portable Karavel.',
+      '',
+      'Merci par avance à vous et bonne journée.',
+    ].join('\n'));
+  });
+
+  it('n’exige que le login', () => {
+    expect(missingFields(vpn, { uid: 'epagnoux', pseudo: null, nom: null, prenom: null })).toEqual([]);
+    expect(missingFields(vpn, { ...person, uid: null })).toEqual(['uid']);
+  });
+});
+
 describe('formulaire REST 1.0 de RT', () => {
   it('indente les lignes du corps, lignes vides comprises', () => {
     const form = rtCreateForm({ queue: 'Paradox', requestor: 'nehad@karavel.com', subject: 'Objet', text: 'a\n\nb' });

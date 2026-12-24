@@ -46,6 +46,20 @@ const LOGICIELS = [
       ],
     },
   },
+  {
+    // Facultatif : seulement pour les arrivées avec un portable Karavel.
+    id: 'vpn',
+    label: 'VPN',
+    queue: process.env.RT_SYSADMIN_QUEUE || 'Sysadmin',
+    subject: 'Demande de creation de certifs vpn',
+    fields: ['uid'],
+    body: (v) => [
+      'Bonjour,', '',
+      `Merci de créer les certificats VPN en full access pour : ${v.uid}`,
+      'Pour installation sur pc portable Karavel.', '',
+      'Merci par avance à vous et bonne journée.',
+    ],
+  },
 ];
 
 const byId = (id) => LOGICIELS.find(l => l.id === id) || null;
@@ -55,16 +69,19 @@ function missingFields(logiciel, person) {
   return (logiciel.fields || []).filter(f => !String(person[f] ?? '').trim());
 }
 
-/** Corps du ticket, texte brut. */
+const fieldValues = (logiciel, person) =>
+  Object.fromEntries(logiciel.fields.map(f => [f, oneLine(person[f])]));
+
+/** Corps du ticket, texte brut : le texte propre au logiciel, sinon la liste des champs. */
 function ticketText(logiciel, person) {
+  if (logiciel.body) return logiciel.body(fieldValues(logiciel, person)).join('\n');
   const lines = (logiciel.fields || []).map(f => `${FIELD_LABELS[f]} : ${String(person[f] ?? '').trim()}`);
   return ['Bonjour,', '', logiciel.intro, ...lines, '', 'Merci par avance à vous.'].join('\n');
 }
 
 /** Corps du mail, texte brut. */
 function mailText(logiciel, person) {
-  const values = Object.fromEntries(logiciel.fields.map(f => [f, oneLine(person[f])]));
-  return logiciel.mail.body(values).join('\n');
+  return logiciel.mail.body(fieldValues(logiciel, person)).join('\n');
 }
 
 // Une valeur du formulaire REST 1.0 de RT tient sur une ligne : les suivantes
