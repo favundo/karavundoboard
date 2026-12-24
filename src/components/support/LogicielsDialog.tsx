@@ -11,7 +11,8 @@ import type { Arrivee } from '@/hooks/useArrivees';
 
 // Fenêtre « Logiciels » de l'onglet Arrivées : on coche les logiciels, un
 // ticket RT part par logiciel dans la file de l'équipe qui le gère, lié au
-// ticket d'arrivée. Une demande déjà faite est montrée avec son ticket, et ne
+// ticket d'arrivée — ou un mail pour ceux qui n'ont pas de file (catalogue
+// produit), montré avant l'envoi. Une demande déjà faite est montrée avec son ticket, et ne
 // peut pas être refaite. Login, nom et prénom sont relus côté serveur dans le
 // ticket RH, le pseudo dans le LDAP. Le demandeur est le technicien choisi sur
 // la carte de l'arrivée, pas celui qui clique.
@@ -63,7 +64,7 @@ export default function LogicielsDialog({
       setResults(out.results);
       const ko = out.results.filter(r => !r.ok).length;
       if (ko) toast.error(`${ko} demande${ko > 1 ? 's' : ''} en échec`);
-      else { toast.success('Demandes créées dans RT'); onRequested(); }
+      else { toast.success('Demandes envoyées'); onRequested(); }
       qc.invalidateQueries({ queryKey: ['arrivee-logiciels', arrivee.id] });
     } catch (e) {
       toast.error((e as Error).message);
@@ -121,25 +122,41 @@ export default function LogicielsDialog({
             </p>
           ) : (
             <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-500">
-              <AlertTriangle size={12} /> Choisis d'abord le technicien de l'arrivée sur la carte : il sera le demandeur des tickets.
+              <AlertTriangle size={12} /> Choisis d'abord le technicien de l'arrivée sur la carte : il sera le demandeur.
             </p>
           )}
           <ul className="border border-border text-sm">
             {items.map(i => {
-              const blocked = i.pending || !!i.existing || i.missing.length > 0;
+              const blocked = i.pending || !!i.existing || !!i.mail?.sentAt || !!i.mail?.unavailable || i.missing.length > 0;
               return (
                 <li key={i.id} className="border-b border-border/50 px-3 py-2 last:border-b-0">
                   <label className={`flex items-start gap-2 ${blocked ? 'cursor-default' : 'cursor-pointer'}`}>
                     <input type="checkbox" className="mt-1" disabled={blocked}
-                      checked={!!i.existing || selected.has(i.id)} onChange={() => toggle(i.id)} />
+                      checked={!!i.existing || !!i.mail?.sentAt || selected.has(i.id)} onChange={() => toggle(i.id)} />
                     <div className="min-w-0">
                       <div className={i.pending ? 'text-muted-foreground' : 'font-medium'}>{i.label}</div>
                       <div className="text-[11px] text-muted-foreground">
                         {i.pending ? 'à préciser — pas encore disponible'
                           : i.existing ? <>déjà demandé : <TicketLink id={i.existing.id} /> · {i.existing.status}</>
+                          : i.mail?.sentAt ? <>mail envoyé à {i.mail.to} le {new Date(i.mail.sentAt).toLocaleDateString('fr-FR')}</>
+                          : i.mail?.unavailable ? 'indisponible — migration de base à appliquer'
+                          : i.mail ? <>mail à {i.mail.to}, technicien en copie</>
                           : <>ticket dans la file {i.queue}</>}
                       </div>
-                      {!i.pending && !i.existing && i.missing.length > 0 && (
+                      {i.mail && !blocked && selected.has(i.id) && (
+                        <div className="mt-1.5 space-y-1.5 text-[11px]">
+                          {i.mail.precondition && (
+                            <div className="flex items-start gap-1 text-amber-700 dark:text-amber-500">
+                              <AlertTriangle size={11} className="mt-0.5 shrink-0" /> {i.mail.precondition}
+                            </div>
+                          )}
+                          <div className="border border-border bg-muted/40 px-2 py-1.5">
+                            <div className="font-medium">{i.mail.subject}</div>
+                            <div className="mt-1 whitespace-pre-wrap text-muted-foreground">{i.mail.text}</div>
+                          </div>
+                        </div>
+                      )}
+                      {!i.pending && !i.existing && !i.mail?.sentAt && i.missing.length > 0 && (
                         <div className="mt-0.5 flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-500">
                           <AlertTriangle size={11} />
                           Manque {i.missing.map(f => FIELD_LABELS[f] ?? f).join(', ')}
@@ -167,7 +184,7 @@ export default function LogicielsDialog({
             {!results && (
               <Button size="sm" onClick={handleSend} disabled={!selected.size || sending || !state.data?.technician}>
                 {sending && <Loader2 size={13} className="mr-1.5 animate-spin" />}
-                {selected.size > 1 ? `Créer ${selected.size} demandes` : 'Créer la demande'}
+                {selected.size > 1 ? `Envoyer ${selected.size} demandes` : 'Envoyer la demande'}
               </Button>
             )}
           </div>

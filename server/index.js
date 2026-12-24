@@ -1757,7 +1757,9 @@ app.post('/api/rt/close', async (req, res) => {
 // ─── Demandes de logiciels d'une arrivée (onglet Arrivées) ────────────────────
 // Un ticket RT par logiciel, dans la file de l'équipe qui le gère, lié au
 // ticket d'arrivée (RefersTo) : c'est ce lien qui retrouve une demande déjà
-// faite, et empêche de la doubler. Voir server/lib/logicielsRequests.js.
+// faite, et empêche de la doubler. Le catalogue produit n'a pas de file : un
+// mail part à son responsable, daté dans arrivees_workflow.
+// Voir server/lib/logicielsRequests.js.
 // Ouvert aux techniciens, vérifié ici. Rien ne vient du navigateur que le
 // numéro d'arrivée et les logiciels cochés : login, nom et prénom sont relus
 // dans le ticket RH, le pseudo dans le LDAP, le demandeur (technicien de
@@ -1806,12 +1808,17 @@ async function arriveePerson(id) {
   return { uid: login || null, nom: nom || null, prenom: prenom || null, pseudo };
 }
 
-// Le technicien qui suit l'arrivée (liste « Technicien » de la carte) : c'est
-// lui le demandeur des tickets, pour que les réponses des équipes lui arrivent.
-async function arriveeTechnician(id) {
-  const { data, error } = await supabase.from('arrivees_workflow').select('technicien').eq('ticket_rt', String(id)).maybeSingle();
+// La ligne de suivi de l'arrivée : technicien choisi, dates d'envoi des mails.
+async function arriveeWorkflow(id) {
+  const { data, error } = await supabase.from('arrivees_workflow').select('*').eq('ticket_rt', String(id)).maybeSingle();
   if (error) { const e = new Error(`Suivi de l'arrivée illisible (Supabase) : ${error.message}`); e.status = 503; throw e; }
-  const uid = data?.technicien || null;
+  return data;
+}
+
+// Le technicien qui suit l'arrivée (liste « Technicien » de la carte) : c'est
+// lui le demandeur, pour que les réponses des équipes lui arrivent.
+function workflowTechnician(workflow) {
+  const uid = workflow?.technicien || null;
   if (!uid) return null;
   return { uid, label: TECHNICIANS[uid]?.label || uid, email: TECHNICIANS[uid]?.email || `${uid}@karavel.com` };
 }
@@ -1828,13 +1835,48 @@ async function logicielExisting(logiciel, arriveeId) {
 }
 
 async function logicielsState(arriveeId) {
-  const [person, technician] = await Promise.all([arriveePerson(arriveeId), arriveeTechnician(arriveeId)]);
+  const [person, workflow] = await Promise.all([arriveePerson(arriveeId), arriveeWorkflow(arriveeId)]);
   const items = await Promise.all(logiciels.LOGICIELS.map(async l => ({
     id: l.id, label: l.label, pending: !!l.pending, queue: l.queue || null,
     missing: l.pending ? [] : logiciels.missingFields(l, person),
-    existing: l.pending ? null : await logicielExisting(l, arriveeId),
+    existing: l.pending || l.mail ? null : await logicielExisting(l, arriveeId),
+    mail: l.mail ? {
+      to: l.mail.to, subject: l.subject, text: logiciels.mailText(l, person),
+      precondition: l.mail.precondition || null,
+      sentAt: workflow?.[l.mail.sentColumn] || null,
+      // Sans la colonne, rien n'empêcherait un second envoi : on bloque.
+      unavailable: !!workflow && !(l.mail.sentColumn in workflow),
+    } : null,
   })));
-  return { person, technician, items };
+  return { person, technician: workflowTechnician(workflow), items };
+}
+
+// Envoie le mail d'une demande sans file RT. La date est posée AVANT l'envoi, et
+// seulement si elle est vide : deux clics simultanés ne font partir qu'un mail.
+// Un envoi raté la retire.
+async function sendLogicielMail(l, state, arriveeId, technician) {
+  const col = l.mail.sentColumn;
+  if (state.mail.unavailable) return { ok: false, error: `Colonne ${col} absente en base : migration à appliquer` };
+  if (state.mail.sentAt) return { ok: true, detail: 'mail déjà envoyé' };
+  const { data, error } = await supabase.from('arrivees_workflow')
+    .update({ [col]: new Date().toISOString() })
+    .eq('ticket_rt', String(arriveeId)).is(col, null).select('ticket_rt');
+  if (error) return { ok: false, error: `Suivi non enregistré, mail non envoyé : ${error.message}` };
+  if (!data.length) return { ok: true, detail: 'mail déjà envoyé' };
+  try {
+    await transporter.sendMail({
+      from: { name: technician.label, address: 'noreply@karavel.com' },
+      replyTo: technician.email,
+      to: l.mail.to,
+      cc: technician.email,
+      subject: l.subject,
+      text: state.mail.text,
+    });
+    return { ok: true, detail: `mail envoyé à ${l.mail.to}` };
+  } catch (err) {
+    const { error: undo } = await supabase.from('arrivees_workflow').update({ [col]: null }).eq('ticket_rt', String(arriveeId));
+    return { ok: false, error: `Mail non envoyé : ${err.message}${undo ? ' (et la demande reste marquée envoyée en base)' : ''}` };
+  }
 }
 
 // GET /api/arrivees/:id/logiciels — ce qui peut être demandé, et ce qui l'a déjà été.
@@ -1847,7 +1889,7 @@ app.get('/api/arrivees/:id/logiciels', async (req, res) => {
   }
 });
 
-// POST /api/arrivees/:id/logiciels { items: ['venteboo'] } — crée les tickets.
+// POST /api/arrivees/:id/logiciels { items: ['venteboo'] } — crée les tickets, envoie les mails.
 app.post('/api/arrivees/:id/logiciels', async (req, res) => {
   if (!isTechOrAdmin(req)) return res.status(403).json({ error: 'Réservé aux techniciens' });
   const ids = [...new Set([].concat(req.body?.items || []).map(String))];
@@ -1856,7 +1898,7 @@ app.post('/api/arrivees/:id/logiciels', async (req, res) => {
   const arriveeId = req.params.id;
   try {
     const { person, technician, items } = await logicielsState(arriveeId);
-    if (!technician) return res.status(409).json({ error: "Choisis d'abord le technicien de l'arrivée : c'est lui le demandeur des tickets." });
+    if (!technician) return res.status(409).json({ error: "Choisis d'abord le technicien de l'arrivée : c'est lui le demandeur." });
     const requestor = technician.email;
     const results = [];
     for (const id of ids) {
@@ -1865,6 +1907,7 @@ app.post('/api/arrivees/:id/logiciels', async (req, res) => {
       if (!l || l.pending) { results.push({ id, ok: false, error: 'Logiciel inconnu ou pas encore disponible' }); continue; }
       if (state.existing) { results.push({ id, ok: true, ticket: state.existing.id, detail: 'déjà demandé' }); continue; }
       if (state.missing.length) { results.push({ id, ok: false, error: `Manque : ${state.missing.join(', ')}` }); continue; }
+      if (l.mail) { results.push({ id, ...await sendLogicielMail(l, state, arriveeId, technician) }); continue; }
 
       const created = logiciels.parseCreated(await rtPostForm('/REST/1.0/ticket/new', logiciels.rtCreateForm({
         queue: l.queue, requestor, subject: l.subject, text: logiciels.ticketText(l, person),
@@ -1875,7 +1918,7 @@ app.post('/api/arrivees/:id/logiciels', async (req, res) => {
     }
     const ko = results.filter(r => !r.ok);
     console.log(`[logiciels] ${tech} pour #${arriveeId} (${person.uid}, demandeur ${requestor}) : `
-      + results.map(r => `${r.id} ${r.ok ? `#${r.ticket}${r.detail ? ` (${r.detail})` : ''}` : `échec — ${r.error}`}`).join(' · '));
+      + results.map(r => `${r.id} ${r.ok ? [r.ticket && `#${r.ticket}`, r.detail && `(${r.detail})`].filter(Boolean).join(' ') : `échec — ${r.error}`}`).join(' · '));
     res.status(ko.length ? 207 : 200).json({ results });
   } catch (err) {
     console.error('[logiciels]', err.message);

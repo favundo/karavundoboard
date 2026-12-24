@@ -1,6 +1,7 @@
 // Demandes de logiciels d'une arrivée (bouton « Logiciels » de l'onglet
 // Arrivées) : chaque logiciel coché ouvre un ticket RT dans la file de l'équipe
-// qui le gère, lié au ticket d'arrivée (RefersTo).
+// qui le gère, lié au ticket d'arrivée (RefersTo) — ou, pour ceux qui n'ont pas
+// de file RT (`mail`), envoie un mail à la personne qui le gère.
 //
 // Ce module ne parle ni à RT ni au LDAP : il dit quoi demander, rédige le
 // ticket et lit les réponses RT, pour être testé sans réseau
@@ -8,7 +9,8 @@
 //
 // Le lien RefersTo vers le ticket d'arrivée n'est pas décoratif : c'est lui qui
 // permet de retrouver une demande déjà envoyée, et donc de ne pas la doubler.
-// Pas de table à tenir — RT est la seule source.
+// Pas de table à tenir — RT est la seule source. Un mail ne se retrouve pas : sa
+// date d'envoi est gardée dans arrivees_workflow, colonne `mail.sentColumn`.
 
 // Ce que le ticket peut porter. Le pseudo vient du LDAP (posé par l'outil
 // « Compléter le compte LDAP ») ; nom, prénom et login viennent du ticket RH.
@@ -24,11 +26,24 @@ const LOGICIELS = [
     intro: 'Merci de créer le flag venteboo pour :',
   },
   {
-    // Demandé le 23/12/2026, action à préciser (file, objet, corps) : proposé
-    // mais pas sélectionnable.
+    // Pas de file RT : un mail au responsable du catalogue (24/12/2026).
     id: 'catalogue',
     label: 'Catalogue produit',
-    pending: true,
+    subject: "Demande d'accès au catalogue produit",
+    fields: ['nom', 'prenom', 'uid'],
+    mail: {
+      to: process.env.CATALOGUE_MAIL_TO || 'sgal@karavel.com',
+      sentColumn: 'catalogue_mail_at',
+      // Le mail l'affirme : la fenêtre le rappelle avant l'envoi.
+      precondition: "Le mail dit « User déjà ajouté à sql prod » : vérifie que c'est fait avant d'envoyer.",
+      body: (v) => [
+        'Bonjour Stephane,', '',
+        'Besoin d’accès au cat produit pour :', '',
+        v.nom, v.prenom, v.uid, '',
+        'User déjà ajouté à sql prod.', '',
+        'Merci par avance à toi et bonne journée.',
+      ],
+    },
   },
 ];
 
@@ -43,6 +58,12 @@ function missingFields(logiciel, person) {
 function ticketText(logiciel, person) {
   const lines = (logiciel.fields || []).map(f => `${FIELD_LABELS[f]} : ${String(person[f] ?? '').trim()}`);
   return ['Bonjour,', '', logiciel.intro, ...lines, '', 'Merci par avance à vous.'].join('\n');
+}
+
+/** Corps du mail, texte brut. */
+function mailText(logiciel, person) {
+  const values = Object.fromEntries(logiciel.fields.map(f => [f, oneLine(person[f])]));
+  return logiciel.mail.body(values).join('\n');
 }
 
 // Une valeur du formulaire REST 1.0 de RT tient sur une ligne : les suivantes
@@ -82,4 +103,4 @@ function existingQuery(logiciel, arriveeId) {
   return `Queue = '${esc(logiciel.queue)}' AND Subject = '${esc(logiciel.subject)}' AND RefersTo = '${Number(arriveeId)}'`;
 }
 
-module.exports = { LOGICIELS, byId, missingFields, ticketText, rtCreateForm, parseCreated, linksUpdated, existingQuery };
+module.exports = { LOGICIELS, byId, missingFields, ticketText, mailText, rtCreateForm, parseCreated, linksUpdated, existingQuery };

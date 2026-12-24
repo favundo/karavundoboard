@@ -55,6 +55,7 @@ export type Database = {
           telephone: boolean
           technicien: string | null
           mdp_envoye_at: string | null
+          catalogue_mail_at: string | null
           cloture: boolean
           cloture_at: string | null
           updated_at: string
@@ -66,6 +67,7 @@ export type Database = {
           telephone?: boolean
           technicien?: string | null
           mdp_envoye_at?: string | null
+          catalogue_mail_at?: string | null
           cloture?: boolean
           cloture_at?: string | null
           updated_at?: string
@@ -77,6 +79,7 @@ export type Database = {
           telephone?: boolean
           technicien?: string | null
           mdp_envoye_at?: string | null
+          catalogue_mail_at?: string | null
           cloture?: boolean
           cloture_at?: string | null
           updated_at?: string

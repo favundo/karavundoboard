@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  byId, existingQuery, linksUpdated, missingFields, parseCreated, rtCreateForm, ticketText,
+  byId, existingQuery, linksUpdated, mailText, missingFields, parseCreated, rtCreateForm, ticketText,
 } from '../../server/lib/logicielsRequests.js';
 
 const venteboo = byId('venteboo');
@@ -30,9 +30,38 @@ describe('demande de flag venteboo', () => {
     expect(missingFields(venteboo, { ...person, pseudo: '  ' })).toEqual(['pseudo']);
     expect(missingFields(venteboo, person)).toEqual([]);
   });
+});
 
-  it('catalogue produit est proposé mais pas encore actif', () => {
-    expect(byId('catalogue')).toMatchObject({ pending: true });
+describe('demande d’accès au catalogue produit', () => {
+  const catalogue = byId('catalogue');
+
+  it('part par mail au responsable, sans file RT', () => {
+    expect(catalogue.queue).toBeUndefined();
+    expect(catalogue).toMatchObject({
+      subject: "Demande d'accès au catalogue produit",
+      mail: { to: 'sgal@karavel.com', sentColumn: 'catalogue_mail_at' },
+    });
+  });
+
+  it('rédige le mail type avec nom, prénom et UID', () => {
+    expect(mailText(catalogue, person)).toBe([
+      'Bonjour Stephane,',
+      '',
+      'Besoin d’accès au cat produit pour :',
+      '',
+      'PAGNOUX',
+      'Elise',
+      'epagnoux',
+      '',
+      'User déjà ajouté à sql prod.',
+      '',
+      'Merci par avance à toi et bonne journée.',
+    ].join('\n'));
+  });
+
+  it('n’attend pas le pseudo, mais exige le login', () => {
+    expect(missingFields(catalogue, { ...person, pseudo: null })).toEqual([]);
+    expect(missingFields(catalogue, { ...person, uid: null })).toEqual(['uid']);
   });
 });
 

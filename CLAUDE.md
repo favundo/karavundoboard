@@ -383,7 +383,14 @@ serveur. La case se coche quand les demandes sont créées.
 
 - **Flag venteboo** → file `Paradox` (`RT_PARADOX_QUEUE`), objet « Demande de
   création de flag », corps UID / Pseudo / Nom / Prénom.
-- **Catalogue produit** → proposé, grisé : action à préciser (23/12/2026).
+- **Catalogue produit** → pas de file RT : un mail à son responsable
+  (`CATALOGUE_MAIL_TO`, défaut `sgal@karavel.com`), Nom / Prénom / UID, réponse
+  et copie au technicien de l'arrivée. Il affirme « User déjà ajouté à sql
+  prod » : rien ne le vérifie, la fenêtre le rappelle et montre le mail avant
+  l'envoi. Un mail ne se retrouvant pas comme un ticket, sa date est gardée dans
+  `arrivees_workflow.catalogue_mail_at` et bloque un second envoi ; sans la
+  colonne (migration `20261224000000`, à passer à la main en prod), l'envoi est
+  bloqué, le reste marche.
 
 **Le demandeur est le technicien de l'arrivée** (`arrivees_workflow.technicien`),
 pas celui qui clique : les réponses de l'équipe lui arrivent. Sans technicien
@@ -391,7 +398,7 @@ choisi, rien ne part. Login, nom et prénom sont relus dans le ticket RH, le
 pseudo dans le LDAP : sans pseudo, venteboo attend que le compte LDAP soit
 complété.
 
-**Pas de table : RT est la seule source.** Chaque ticket est lié au ticket
+**Pour les tickets, pas de table : RT est la seule source.** Chaque ticket est lié au ticket
 d'arrivée (`RefersTo`, posé par `/ticket/<id>/links` après la création), et
 c'est ce lien qui retrouve une demande déjà faite — une demande liée ne peut
 pas être refaite. Si le lien échoue, la fenêtre le dit : il faut le poser à la
