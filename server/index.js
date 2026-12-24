@@ -1841,7 +1841,7 @@ async function logicielsState(arriveeId) {
     missing: l.pending ? [] : logiciels.missingFields(l, person),
     existing: l.pending || l.mail ? null : await logicielExisting(l, arriveeId),
     mail: l.mail ? {
-      to: l.mail.to, subject: l.subject, text: logiciels.mailText(l, person),
+      to: l.mail.to, toName: l.mail.toName, subject: l.subject, text: logiciels.mailText(l, person),
       precondition: l.mail.precondition || null,
       sentAt: workflow?.[l.mail.sentColumn] || null,
       // Sans la colonne, rien n'empêcherait un second envoi : on bloque.

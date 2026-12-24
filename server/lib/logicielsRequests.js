@@ -33,6 +33,7 @@ const LOGICIELS = [
     fields: ['nom', 'prenom', 'uid'],
     mail: {
       to: process.env.CATALOGUE_MAIL_TO || 'sgal@karavel.com',
+      toName: 'Stéphane',
       sentColumn: 'catalogue_mail_at',
       // Le mail l'affirme : la fenêtre le rappelle avant l'envoi.
       precondition: "Le mail dit « User déjà ajouté à sql prod » : vérifie que c'est fait avant d'envoyer.",

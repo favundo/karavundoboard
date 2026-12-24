@@ -138,9 +138,9 @@ export default function LogicielsDialog({
                       <div className="text-[11px] text-muted-foreground">
                         {i.pending ? 'à préciser — pas encore disponible'
                           : i.existing ? <>déjà demandé : <TicketLink id={i.existing.id} /> · {i.existing.status}</>
-                          : i.mail?.sentAt ? <>mail envoyé à {i.mail.to} le {new Date(i.mail.sentAt).toLocaleDateString('fr-FR')}</>
+                          : i.mail?.sentAt ? <>mail envoyé à {i.mail.toName} le {new Date(i.mail.sentAt).toLocaleDateString('fr-FR')}</>
                           : i.mail?.unavailable ? 'indisponible — migration de base à appliquer'
-                          : i.mail ? <>mail à {i.mail.to}, technicien en copie</>
+                          : i.mail ? <>mail à {i.mail.toName}</>
                           : <>ticket dans la file {i.queue}</>}
                       </div>
                       {i.mail && !blocked && selected.has(i.id) && (

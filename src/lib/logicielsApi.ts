@@ -14,6 +14,7 @@ export interface LogicielItem {
   /** Demande faite par mail et non par ticket RT. */
   mail: {
     to: string;
+    toName: string;
     subject: string;
     text: string;
     /** Ce que le mail affirme et qu'il faut vérifier avant l'envoi. */
