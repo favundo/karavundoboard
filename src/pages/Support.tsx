@@ -107,8 +107,9 @@ const Support = () => (
 
         {/* Sous-navigation Support + choix des files RT */}
         <nav className="mx-auto max-w-7xl px-4 sm:px-6 border-t border-border/50 bg-muted/20">
-          <div className="flex items-center justify-between gap-3 py-1.5">
-            <div className="flex gap-1 overflow-x-auto">
+          {/* Filtre sur sa propre ligne : à côté des onglets, il en coupait les derniers */}
+          <div className="flex flex-col gap-1.5 py-1.5">
+            <div className="flex gap-1 overflow-x-auto sm:flex-wrap">
               {SUB_NAV.map(({ to, label, icon: Icon }) => (
                 <NavLink
                   key={to}
@@ -123,7 +124,7 @@ const Support = () => (
               ))}
             </div>
             {/* Vaut pour le bandeau prioritaire comme pour les tickets ouverts */}
-            <QueueFilter className="shrink-0" />
+            <QueueFilter className="self-end" />
           </div>
         </nav>
       </div>
